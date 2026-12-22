@@ -2,13 +2,23 @@
 
 # niimbot-bridge
 
-Print labels on a NIIMBOT D110 from a web page or from Claude.
+Print labels on a NIIMBOT printer from a web page or from Claude.
 
 <img src="docs/screenshot.png" width="480" alt="Web page with a label preview showing the text Spare fuses and a lightning emoji, and the printing options below it">
 
 Text, emoji, QR codes and images · Drag to move and resize · Detects your label roll · Works with [MCP](https://modelcontextprotocol.io)
 
 </div>
+
+## Tested printers
+
+| Printer | Status |
+|---|---|
+| D110 | ✅ Tested |
+| D11, D11S, B16, H1, H1S | Same print head, not tested yet |
+| Wider models, such as B1 and B21 | Not supported |
+
+Tried one? Please open an issue and say how it went. Public mode has only been tested with a simulated printer.
 
 ## Start
 
@@ -20,7 +30,7 @@ cd niimbot-bridge
 docker compose up -d
 ```
 
-Turn the printer on, close the NIIMBOT phone app, and open `http://<host>:8080`.
+Turn the printer on, close the NIIMBOT phone app, and open `http://<host>:8080`. Under **Printer**, scan and pick yours.
 
 Anyone on your network can print. Set `TOKEN` to require a password.
 
@@ -55,7 +65,6 @@ Put these in a `.env` file next to `compose.yaml`.
 | Variable | Default | |
 |---|---|---|
 | `TOKEN` | none | Password for the web page and local MCP |
-| `PRINTER` | `D110` | Printer name or Bluetooth address. The one picked on the page wins. |
 | `LABEL_LOOKUP` | `true` | Send the roll's barcode to NIIMBOT to get its name and size |
 
 ## Public mode
@@ -87,7 +96,7 @@ Using the secret link? Add `--profile remote` after `docker compose`. In public 
 | Printer listed twice | If one fails, choose the other |
 | Bluetooth is not reachable | Run `bluetoothctl power on` on the host |
 | Characters cannot be printed | Chinese, Japanese and Korean are not supported |
-| Blank strip on 15 mm labels | Normal: the D110 prints 12 mm wide |
+| Blank strip on 15 mm labels | Normal: the print head is 12 mm wide |
 
 <div align="center">
 
