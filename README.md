@@ -18,11 +18,12 @@ Text, emoji, QR codes and images · Drag to move and resize · Detects your labe
 | D11, D11S, B16, H1, H1S | Same print head, not tested yet |
 | Wider models, such as B1 and B21 | Not supported |
 
-Tried one? Please open an issue and say how it went. Public mode has only been tested with a simulated printer.
+Tried one? Please open an issue and say how it went. Browser mode has only been tested with a simulated printer.
 
 ## Quick start
 
-**Linux**, such as a PC or Raspberry Pi (64-bit), with Bluetooth and Docker:
+For Linux, such as a PC or Raspberry Pi (64-bit), with Bluetooth and Docker. On a Mac or Windows, use
+[browser mode](#browser-mode).
 
 ```sh
 mkdir niimbot-bridge && cd niimbot-bridge
@@ -32,70 +33,47 @@ docker compose up -d
 
 Turn the printer on, close the NIIMBOT phone app, and open `http://<host>:8080`. Under **Printer**, scan and pick yours.
 
-Anyone on your network can print. Set `TOKEN` to require a password.
-
-**Mac or Windows**, with Docker and Chrome or Edge:
-
-```sh
-docker run -d --name niimbot-bridge -p 127.0.0.1:8080:8080 -e PUBLIC=true ghcr.io/m4ary/niimbot-bridge
-```
-
-Open `http://localhost:8080` and click **Connect printer**. The browser makes the Bluetooth connection, so keep the tab
-open. For Claude Code, use the MCP address shown on the page.
-
 ## Connect Claude
 
-On Linux. **Claude Code**, on your network:
+**Claude Code:** copy the command from the page.
 
-```sh
-claude mcp add --transport http niimbot http://<host>:8080/mcp
-```
-
-If you set `TOKEN`, add `--header "Authorization: Bearer <TOKEN>"`.
-
-**Claude website and phone app:**
+**Claude website and phone app:** run this, reload the page, and add the secret link to Claude as a custom connector.
 
 ```sh
 docker compose --profile remote up -d
 ```
 
-Reload the page, copy the secret link, and add it to Claude as a custom connector.
-
-- Anyone with the link can print. Nothing else is reachable from the internet.
-- It uses a free Cloudflare tunnel. The link changes when the tunnel restarts.
-- Turn it off with `docker compose --profile remote stop tunnel`.
-
-Then ask: *"Make a label that says Spare fuses. Show me first."*
+Anyone with the link can print, but nothing else is reachable from the internet. It uses a free Cloudflare tunnel, and
+the link changes when the tunnel restarts. To turn it off, run `docker compose --profile remote stop tunnel`.
 
 ## Settings
 
-Put these in a `.env` file next to `compose.yaml`.
+Anyone on your network can print unless you set `TOKEN`. Settings go in a `.env` file next to `compose.yaml`.
 
 | Variable | Default | |
 |---|---|---|
-| `TOKEN` | none | Password for the web page and local MCP |
+| `TOKEN` | none | Password for the web page and Claude Code |
 | `LABEL_LOOKUP` | `true` | Send the roll's barcode to NIIMBOT to get its name and size |
 
-## Public mode
+To update, run `docker compose pull`, then the same `up` command again.
 
-Host it for everyone: visitors pair their own printer in Chrome or Edge, and each gets a private MCP link.
-You need a server with a domain name and ports 80 and 443 open.
+## Browser mode
+
+Chrome or Edge connects to the printer instead of the server, so keep the tab open. The page gives you a private MCP
+address for Claude.
+
+**On your own Mac or Windows PC:** run this and open `http://localhost:8080`. Works with Claude Code only.
+
+```sh
+docker run -d --name niimbot-bridge -p 127.0.0.1:8080:8080 -e PUBLIC=true ghcr.io/m4ary/niimbot-bridge
+```
+
+**On a public website, where visitors use their own printers:** you need a domain name, and ports 80 and 443 open.
 
 ```sh
 curl -O https://raw.githubusercontent.com/m4ary/niimbot-bridge/main/compose.public.yaml
 DOMAIN=labels.example.com docker compose -f compose.public.yaml up -d
 ```
-
-Visitors must keep the tab open while printing. Labels pass through the server but are not stored.
-
-## Update
-
-```sh
-docker compose pull
-docker compose up -d
-```
-
-Using the secret link? Add `--profile remote` after `docker compose`. In public mode, add `-f compose.public.yaml` and set `DOMAIN` as before.
 
 <div align="center">
 
