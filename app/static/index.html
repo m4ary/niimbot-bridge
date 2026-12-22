@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>niimbot-bridge</title>
+<style>
+@font-face { font-family:"Noto Emoji"; src:url(/static/fonts/NotoEmoji.ttf); font-weight:300 700 }
+:root { color-scheme: light dark; --bg:#eef0ed; --card:#fff; --field:#f6f7f5; --ink:#1a1f1c; --soft:#5a645e; --line:#d3d9d5; --tape:#dde2de; --go:#17684a; --go-ink:#fff; --tint:#e0eee7; --bad:#b3261e }
+@media (prefers-color-scheme: dark) { :root { --bg:#121513; --card:#1b201d; --field:#242a26; --ink:#e8ece9; --soft:#a2ada6; --line:#38413b; --tape:#262d29; --go:#4bb98d; --go-ink:#08150f; --tint:#1f3a2f; --bad:#ff8a80 } }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui, sans-serif }
+main { max-width:640px; margin:0 auto; padding:20px 16px 48px; display:grid; gap:16px }
+main > * { min-width:0 }
+header { display:flex; justify-content:space-between; align-items:center; gap:8px 16px; flex-wrap:wrap }
+h1 { font-size:1.3rem; margin:0; letter-spacing:-.01em } h2 { font-size:1rem; margin:0 } p { margin:0 }
+#state { color:var(--soft); font-size:.875rem }
+#state::before { content:""; display:inline-block; width:8px; height:8px; margin-right:7px; border-radius:50%; background:var(--line) }
+#state.on::before { background:var(--go) }
+.stage { background:var(--tape); border-radius:14px; padding:26px 20px 12px; display:grid; gap:12px; justify-items:center }
+.paper { width:100%; max-width:520px; min-height:84px; display:grid; place-items:center; background:#fff; color:#6b726e; border-radius:8px; box-shadow:0 1px 2px #0002, 0 6px 18px #0002; overflow:hidden }
+.paper.stale img { opacity:.35 }
+#preview { width:100%; display:block; image-rendering:pixelated }
+#dims { color:var(--soft); font-size:.8125rem }
+form, details, #pairPanel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px }
+form, #pairPanel, #address { display:grid; gap:16px }
+.field, label { display:grid; gap:5px; font-size:.875rem; color:var(--soft); min-width:0 }
+.head { display:flex; justify-content:space-between; align-items:center }
+input, select, textarea, button { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:9px; padding:10px 12px; width:100%; min-width:0; min-height:44px }
+textarea { resize:vertical; font-size:1.0625rem }
+button { cursor:pointer; width:auto } button:hover:not(:disabled) { border-color:var(--soft) } button:disabled { opacity:.5; cursor:default }
+.row { display:grid; gap:14px; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)) }
+.small { min-height:36px; padding:5px 12px; font-size:.875rem }
+.chips { display:flex; gap:8px; flex-wrap:wrap }
+[aria-expanded=true], [aria-pressed=true] { background:var(--tint); border-color:var(--go) }
+.go, .go:hover { background:var(--go); border-color:var(--go); color:var(--go-ink); font-weight:600; width:100%; min-height:50px }
+.stepper { display:grid; grid-template-columns:44px 1fr 44px } .stepper button { padding:0; font-size:1.2rem }
+.stepper input { text-align:center; border-radius:0; border-inline:0; appearance:textfield } .stepper input::-webkit-inner-spin-button { display:none }
+.stepper :first-child { border-radius:9px 0 0 9px } .stepper :last-child { border-radius:0 9px 9px 0 }
+.segments { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; border:1px solid var(--line); border-radius:9px; background:var(--field); padding:3px; min-height:44px }
+.segments label { display:grid; place-items:center; border-radius:7px; cursor:pointer; color:var(--ink) }
+.segments input { position:absolute; opacity:0; width:1px; min-height:0; height:1px; padding:0 }
+.segments label:has(:checked) { background:var(--tint); box-shadow:inset 0 0 0 1px var(--go) }
+.segments label:has(:focus-visible) { outline:2px solid var(--go); outline-offset:1px }
+#emojiPanel { border:1px solid var(--line); border-radius:10px; padding:4px 12px 12px; max-height:250px; overflow:auto }
+#emojiPanel h3 { font-size:.75rem; font-weight:600; margin:10px 0 4px; color:var(--soft) }
+#emojiPanel div { display:grid; grid-template-columns:repeat(auto-fill, minmax(42px, 1fr)) }
+#emojiPanel button { font:500 1.5rem/1 "Noto Emoji", sans-serif; background:none; border-color:transparent; padding:0; min-height:42px }
+#emojiPanel button:hover { background:var(--tint) }
+.photo { display:grid; grid-template-columns:64px 1fr auto; gap:12px; align-items:center }
+#thumb { width:64px; height:48px; object-fit:contain; background:#fff; border:1px solid var(--line); border-radius:7px }
+.check { display:flex; align-items:center; gap:8px; color:var(--ink) } .check input { width:18px; min-height:0; height:18px; accent-color:var(--go) }
+:focus-visible { outline:2px solid var(--go); outline-offset:2px }
+form.drop { outline:2px dashed var(--go); outline-offset:-6px }
+#message { min-height:1.45em; text-align:center } #message.bad { color:var(--bad) }
+.hint { color:var(--soft); font-size:.875rem } footer { text-align:center }
+summary { cursor:pointer; font-weight:600 } details .body { display:grid; gap:14px; margin-top:14px }
+form details { border:0; padding:0; border-radius:0 } form summary { font-size:.875rem; font-weight:500; color:var(--soft) }
+#devices { display:grid; gap:6px } #devices button { text-align:left; width:100%; overflow-wrap:anywhere }
+[hidden] { display:none !important }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Label printer</h1><span id="state">Not checked yet</span></header>
+  <div class="stage">
+    <div class="paper" id="paper"><img id="preview" alt="Label preview" hidden><span id="empty">Your label appears here</span></div>
+    <span id="dims"></span>
+  </div>
+  <form id="form">
+    <div class="field">
+      <div class="head"><label for="text">Text</label><button type="button" class="small" id="emojiToggle" aria-expanded="false" aria-controls="emojiPanel">Add emoji</button></div>
+      <textarea id="text" rows="2" maxlength="500" autofocus></textarea>
+      <div id="emojiPanel" hidden></div>
+    </div>
+    <div class="chips">
+      <button type="button" class="small" id="qrToggle" aria-expanded="false" aria-controls="qrField">Add QR code</button>
+      <button type="button" class="small" id="pickImage">Add image</button>
+      <input id="image" type="file" accept="image/*" hidden>
+    </div>
+    <label id="qrField" hidden>QR code content<input id="qr" maxlength="500" placeholder="https://…"></label>
+    <div class="photo" id="imageOptions" hidden>
+      <img id="thumb" alt="Chosen image">
+      <label class="check"><input id="dither" type="checkbox">Shade with dots, for photos</label>
+      <button type="button" class="small" id="clearImage">Remove</button>
+    </div>
+    <div class="row">
+      <label>Label size<select id="size">
+        <option value="22x12">22 × 12 mm</option><option value="30x12">30 × 12 mm</option>
+        <option value="40x12">40 × 12 mm</option><option value="75x12">75 × 12 mm</option>
+        <option value="30x15">30 × 15 mm</option><option value="50x15">50 × 15 mm</option>
+        <option value="custom">Custom…</option></select></label>
+      <div class="field"><label for="copies">Copies</label><div class="stepper">
+        <button type="button" id="fewer" aria-label="Fewer copies">−</button><input id="copies" type="number" min="1" max="50" value="1" required><button type="button" id="more" aria-label="More copies">+</button></div></div>
+    </div>
+    <div class="row" id="custom" hidden>
+      <label>Length (mm)<input id="w" type="number" min="10" max="120" step="0.5"></label>
+      <label>Height (mm)<input id="h" type="number" min="6" max="16" step="0.5"></label>
+    </div>
+    <details><summary>Alignment, font size and darkness</summary><div class="body row">
+      <div class="field"><span id="alignLabel">Alignment</span><div class="segments" role="radiogroup" aria-labelledby="alignLabel">
+        <label><input type="radio" name="align" value="left">Left</label><label><input type="radio" name="align" value="center" checked>Center</label><label><input type="radio" name="align" value="right">Right</label></div></div>
+      <label>Font size<input id="font" type="number" min="8" max="96" placeholder="Fit to label"></label>
+      <label>Darkness<select id="density"><option value="1">Light</option><option value="2">Normal</option><option value="3">Dark</option></select></label>
+    </div></details>
+    <button class="go" id="print" disabled>Print</button>
+    <p id="message" role="status"></p>
+  </form>
+  <section id="pairPanel" hidden>
+    <h2>Your printer</h2>
+    <p id="unsupported" hidden>This browser cannot use Bluetooth. Open this page in Chrome or Edge on a computer or Android phone.</p>
+    <button type="button" class="go" id="connect">Connect printer</button>
+    <div id="address" hidden>
+      <label>Private MCP address<input id="mcpUrl" readonly></label>
+      <div class="row"><button type="button" id="copyUrl">Copy address</button><button type="button" id="newUrl">Get a new address</button></div>
+      <p class="hint">Add it to Claude as a custom connector and keep this tab open. Anyone with this address can print on your printer. Labels pass through this server but are not stored.</p>
+    </div>
+    <p id="pairMessage" role="status"></p>
+  </section>
+  <details id="printerPanel"><summary>Printer</summary><div class="body">
+    <div>Using <strong id="target"></strong></div>
+    <div class="row"><button type="button" id="check">Check printer</button><button type="button" id="scan">Scan for printers</button></div>
+    <div id="devices"></div>
+  </div></details>
+  <footer class="hint">niimbot-bridge is unofficial and not affiliated with NIIMBOT.</footer>
+</main>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

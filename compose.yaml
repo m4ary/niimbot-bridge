@@ -1,0 +1,21 @@
+# Your own printer, over this machine's Bluetooth. For public pairing see compose.public.yaml.
+services:
+  niimbot:
+    image: ghcr.io/m4ary/niimbot-bridge:latest
+    build: .
+    container_name: niimbot-bridge
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PUBLIC: "false"
+      PRINTER: ${PRINTER:-D110}   # name prefix or Bluetooth address; "mock" simulates a printer
+      TOKEN: ${TOKEN:-}           # when set, the API and MCP require "Authorization: Bearer <TOKEN>"
+    volumes:
+      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket   # talk to the Pi's own BlueZ
+      - data:/data
+    security_opt:
+      - apparmor=unconfined       # Docker's default AppArmor profile blocks D-Bus on some hosts
+      - no-new-privileges:true
+volumes:
+  data:

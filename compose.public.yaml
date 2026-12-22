@@ -1,0 +1,22 @@
+# Public site: visitors pair their own printer in their browser. Needs a domain pointing at this server.
+#   DOMAIN=labels.example.com docker compose -f compose.public.yaml up -d --build
+services:
+  niimbot:
+    image: ghcr.io/m4ary/niimbot-bridge:latest
+    build: .
+    restart: unless-stopped
+    user: "65534:65534"           # no Bluetooth access needed here
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PUBLIC: "true"
+      FORWARDED_ALLOW_IPS: "*"    # only Caddy can reach this container, so its client address can be trusted
+  caddy:                          # gets the HTTPS certificate; Web Bluetooth only works over HTTPS
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN} --to niimbot:8080
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+volumes:
+  caddy:
