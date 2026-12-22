@@ -88,16 +88,6 @@ docker compose up -d
 
 Using the secret link? Add `--profile remote` after `docker compose`. In public mode, add `-f compose.public.yaml` and set `DOMAIN` as before.
 
-## Troubleshooting
-
-| Problem | Try |
-|---|---|
-| No printer found | Wake it, move it closer, close the phone app |
-| Printer listed twice | If one fails, choose the other |
-| Bluetooth is not reachable | Run `bluetoothctl power on` on the host |
-| Characters cannot be printed | Chinese, Japanese and Korean are not supported |
-| Blank strip on 15 mm labels | Normal: the print head is 12 mm wide |
-
 <div align="center">
 
 ## Credits
