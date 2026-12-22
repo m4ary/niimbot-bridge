@@ -1,8 +1,9 @@
-"""Public mode: each visitor's browser tab owns the Bluetooth link, and the server relays MCP jobs to it.
+"""A browser tab that owns the Bluetooth link; the server relays jobs to it. In public mode each visitor has one.
 
 A room exists only while its tab is open. The tab invents the secret; nothing is stored on disk."""
 import asyncio
 import base64
+import hmac
 import itertools
 import re
 import time
@@ -107,7 +108,10 @@ rooms: dict[str, Room] = {}
 connects = Limiter(30)
 
 
-async def pair(ws: WebSocket):
+LOCAL = "local"  # the one room outside public mode; the newest tab gets it
+
+
+async def pair(ws: WebSocket, local: bool = False, token: str = ""):
     """The page's WebSocket: a hello with its secret, then state updates and print results."""
     origin = urlsplit(ws.headers.get("origin", "")).netloc
     if origin != ws.headers.get("host") or not connects.allow(ws.client.host if ws.client else ""):
@@ -119,6 +123,10 @@ async def pair(ws: WebSocket):
         secret = hello["secret"]
         if not SECRET.fullmatch(secret):
             return await ws.close(REFUSED)
+        if token and not hmac.compare_digest(str(hello.get("token")).encode(), token.encode()):
+            return await ws.close(REFUSED)
+        if local:
+            secret = LOCAL
         room = Room(ws, State.model_validate(hello["state"]))
         old = rooms.get(secret)
         if old is None and len(rooms) >= MAX_ROOMS:

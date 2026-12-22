@@ -21,7 +21,7 @@ class PrinterError(Exception):
 def describe(e: Exception) -> str:
     if isinstance(e, (FileNotFoundError, ConnectionRefusedError)):
         return ("Bluetooth is not reachable. On Linux, check that the Bluetooth service is running. On a Mac or Windows, "
-                "use browser mode instead: github.com/m4ary/niimbot-bridge#browser-mode")
+                "open http://localhost:8080 in Chrome or Edge and click Connect printer.")
     return str(e) or type(e).__name__
 
 

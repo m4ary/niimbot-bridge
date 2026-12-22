@@ -4,6 +4,7 @@ import importlib
 import os
 import re
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pytest
 from mcp import Client
 from PIL import Image, ImageChops, ImageOps
 from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from app import catalogue, main, typeset
 from app.mock import MockTransport
@@ -206,3 +208,44 @@ def test_secret_link(monkeypatch):
         assert remote.post(path, json=call, headers=accept).status_code == 404
         monkeypatch.setattr(main, "tunnel_url", lambda: None)
         assert link() is None
+
+
+def test_browser_tab_can_be_the_printer(monkeypatch):
+    importlib.reload(main)
+    monkeypatch.setattr(main, "has_bluetooth", lambda: False)  # like Docker on a Mac
+    monkeypatch.setattr(main, "TOKEN", "secret")
+    auth, origin = {"authorization": "Bearer secret"}, {"origin": "http://testserver"}
+    state = {"connected": True, "printer": "D110-TAB"}
+
+    def tool(name, **arguments):
+        return c.post("/mcp", headers={**auth, "accept": "application/json, text/event-stream"}, json={
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}).json()["result"]
+
+    with TestClient(main.app) as c:
+        assert c.get("/config").json() == {"public": False, "bluetooth": False}
+        assert "Connect printer" in tool("print_label", text="Hi")["content"][0]["text"]
+        assert c.post("/api/print", json={"text": "Hi"}, headers=auth).status_code == 503
+        with c.websocket_connect("/pair", headers=origin) as ws:  # without the token
+            ws.send_json({"secret": "a" * 32, "state": state})
+            with pytest.raises(WebSocketDisconnect):
+                ws.receive_json()
+        with c.websocket_connect("/pair", headers=origin) as ws:
+            ws.send_json({"secret": "a" * 32, "token": "secret", "state": state})
+            assert ws.receive_json() == {"type": "ready"}
+            assert "D110-TAB" in tool("printer_status")["content"][0]["text"]
+            assert c.get("/api/status", headers=auth).json()["printer"] == "D110-TAB"
+            out = {}
+            for start in (lambda: out.update(tool("print_label", text="Hi")),
+                          lambda: out.update(c.post("/api/print", json={"text": "Hi"}, headers=auth).json())):
+                job = threading.Thread(target=start)
+                job.start()
+                msg = ws.receive_json()
+                assert msg["type"] == "print"
+                ws.send_json({"type": "result", "id": msg["id"], "error": None})
+                job.join(5)
+            assert not out["isError"] and out["message"].startswith("Printed 1 label")
+            ws.send_json({"type": "state", "state": {**state, "connected": False}})
+            time.sleep(0.2)
+            assert "not connected" in tool("print_label", text="Hi")["content"][0]["text"]
+        monkeypatch.setattr(main, "has_bluetooth", lambda: True)
+        assert main.active() is main.printer  # the tab is gone: back to this machine's Bluetooth

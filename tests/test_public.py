@@ -38,7 +38,7 @@ def join(ws, secret, **state):
 
 
 def test_only_public_routes_exist(client):
-    assert client.get("/config").json() == {"public": True}
+    assert client.get("/config").json() == {"public": True, "bluetooth": False}
     assert client.post("/api/preview", json={"text": "x"}).status_code == 200
     for method, path in [("post", "/api/print"), ("get", "/api/scan"), ("get", "/api/settings"), ("get", "/api/status"),
                          ("post", "/mcp"), ("post", "/mcp/short")]:

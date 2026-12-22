@@ -1,10 +1,10 @@
-// Public mode: this tab talks to the printer over Web Bluetooth and takes MCP jobs from the server.
+// This tab talks to the printer over Web Bluetooth and takes MCP jobs from the server.
 // The NIIMBOT protocol is niimbluelib's; see niimbluelib/VENDORED.md.
 import {copy} from "./copy.js";
 
 const $ = id => document.getElementById(id);
 
-export function start({show, say, settings, identify}) {
+export function start({show, settings, identify, local = false}) {
   let lib, client, name = null, socket = null, retry = 1000, queue = Promise.resolve(), last = "", wakeLock = null;
   let barcode = null, labelName = null;
   let secret = localStorage.getItem("secret") || newSecret();
@@ -120,21 +120,21 @@ export function start({show, say, settings, identify}) {
 
   // --- relay ---------------------------------------------------------------
   function openSocket() {
-    $("address").hidden = false;
+    $("address").hidden = local;
     $("mcpUrl").value = `${location.origin}/mcp/${secret}`;
     if (socket) return;
     const ws = socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/pair`);
-    ws.onopen = () => { last = ""; ws.send(JSON.stringify({secret, state: state()})); };
+    ws.onopen = () => { last = ""; ws.send(JSON.stringify({secret, token: localStorage.getItem("token"), state: state()})); };
     ws.onmessage = async event => {
       const msg = JSON.parse(event.data);
       if (msg.type === "ready") { retry = 1000; note("Ready for Claude."); update(); }
       if (msg.type !== "print") return;
-      note("Printing for Claude…");
+      note("Printing…");
       let error = null;
       try {
         const png = Uint8Array.from(atob(msg.png), c => c.charCodeAt(0));
         await print(new Blob([png], {type: "image/png"}), msg.copies, msg.density);
-        note(`Printed ${msg.copies} for Claude at ${new Date().toLocaleTimeString()}.`);
+        note(`Printed ${msg.copies} at ${new Date().toLocaleTimeString()}.`);
       } catch (e) { error = e.message || "Print failed"; note(error); }
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type: "result", id: msg.id, error}));
     };
@@ -159,7 +159,10 @@ export function start({show, say, settings, identify}) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden && connected()) keepAwake(); });
   if (navigator.bluetooth) load().catch(e => note(e.message));
   else { $("connect").hidden = true; $("unsupported").hidden = false; }
-  $("state").textContent = "No printer connected";
+  if (local) {
+    $("pairHint").hidden = !navigator.bluetooth;
+    $("unsupported").textContent = "To connect a printer, open http://localhost:8080 in Chrome or Edge on the computer running niimbot-bridge.";
+  } else $("state").textContent = "No printer connected";
 
-  return {print, settingsChanged: () => { if (client) update(); }};
+  return {print, connected, settingsChanged: () => { if (client && (!local || connected())) update(); }};
 }

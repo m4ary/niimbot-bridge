@@ -18,12 +18,11 @@ Text, emoji, QR codes and images · Drag to move and resize · Detects your labe
 | D11, D11S, B16, H1, H1S | Same print head, not tested yet |
 | Wider models, such as B1 and B21 | Not supported |
 
-Tried one? Please open an issue and say how it went. Browser mode has only been tested with a simulated printer.
+Tried one? Please open an issue and say how it went. Printing through the browser (Mac, Windows and public sites) has only been tested with a simulated printer.
 
 ## Quick start
 
-For Linux, such as a PC or Raspberry Pi (64-bit), with Bluetooth and Docker. On a Mac or Windows, use
-[browser mode](#browser-mode).
+For Linux (such as a Raspberry Pi), Mac and Windows. You need Docker and Bluetooth.
 
 ```sh
 mkdir niimbot-bridge && cd niimbot-bridge
@@ -31,7 +30,10 @@ curl -O https://raw.githubusercontent.com/m4ary/niimbot-bridge/main/compose.yaml
 docker compose up -d
 ```
 
-Turn the printer on, close the NIIMBOT phone app, and open `http://<host>:8080`. Under **Printer**, scan and pick yours.
+Turn the printer on, close the NIIMBOT phone app, and open the page:
+
+- **Linux:** `http://<host>:8080`. Under **Printer**, scan and pick yours.
+- **Mac or Windows:** `http://localhost:8080` in Chrome or Edge. Click **Connect printer** and keep the tab open.
 
 ## Connect Claude
 
@@ -57,18 +59,10 @@ Anyone on your network can print unless you set `TOKEN`. Settings go in a `.env`
 
 To update, run `docker compose pull`, then the same `up` command again.
 
-## Browser mode
+## Host it for everyone
 
-Chrome or Edge connects to the printer instead of the server, so keep the tab open. The page gives you a private MCP
-address for Claude.
-
-**On your own Mac or Windows PC:** run this and open `http://localhost:8080`. Works with Claude Code only.
-
-```sh
-docker run -d --name niimbot-bridge -p 127.0.0.1:8080:8080 -e PUBLIC=true ghcr.io/m4ary/niimbot-bridge
-```
-
-**On a public website, where visitors use their own printers:** you need a domain name, and ports 80 and 443 open.
+Run a public website where visitors connect their own printers in Chrome or Edge. Each gets a private MCP address.
+You need a domain name, and ports 80 and 443 open.
 
 ```sh
 curl -O https://raw.githubusercontent.com/m4ary/niimbot-bridge/main/compose.public.yaml

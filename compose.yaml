@@ -1,4 +1,4 @@
-# Your own printer, over this machine's Bluetooth. For public pairing see compose.public.yaml.
+# Your own printer, on Linux, Mac or Windows. To host a site for everyone see compose.public.yaml.
 services:
   niimbot:
     image: ghcr.io/m4ary/niimbot-bridge:latest
@@ -7,7 +7,6 @@ services:
     ports:
       - "8080:8080"
     environment:
-      PUBLIC: "false"
       TOKEN: ${TOKEN:-}           # when set, the API and MCP require "Authorization: Bearer <TOKEN>"
       LABEL_LOOKUP: ${LABEL_LOOKUP:-true}   # look up the loaded roll's name and size by barcode at NIIMBOT
     volumes:

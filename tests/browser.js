@@ -1,4 +1,4 @@
-// Public mode end to end: the real page and niimbluelib in Chromium, with a simulated Bluetooth D110.
+// Printing through a browser tab, end to end, in public mode or on a server without Bluetooth: the real page and niimbluelib in Chromium, with a simulated Bluetooth D110.
 // Usage: node browser.js http://localhost:8080   (Web Bluetooth needs HTTPS or localhost)
 const { chromium } = require("playwright");
 const assert = require("assert");
@@ -64,6 +64,7 @@ async function tool(url, name, args) {
   await page.goto(base);
   await page.click("#connect");
   await page.waitForFunction(() => document.querySelector("#pairMessage").textContent === "Ready for Claude.", null, {timeout: 15000});
+  if (!(await (await fetch(base + "/config")).json()).public) return local(page);
   const url = await page.inputValue("#mcpUrl");
 
   const status = JSON.parse((await tool(url, "printer_status", {})).content[0].text);
@@ -112,4 +113,30 @@ async function tool(url, name, args) {
   assert.deepEqual(errors, []);
   console.log("browser test passed");
   await browser.close();
+
+  // One command on a Mac: the tab is the printer for Claude's normal address and for other devices
+  async function local(page) {
+    const url = await page.inputValue("#privateUrl"), count = () => page.evaluate(() => window.pages.length);
+    assert.equal(url, new URL(base).origin + "/mcp");
+    assert(await page.isHidden("#address") && await page.isHidden("#printerPanel"));
+    assert.equal(JSON.parse((await tool(url, "printer_status", {})).content[0].text).printer, "D110-TEST");
+    const res = await tool(url, "print_label", {text: "Hi"});
+    assert(!res.isError, res.content[0].text); assert.equal(await count(), 1);
+    await page.fill("#text", "Hello"); await page.waitForSelector("#print:not([disabled])"); await page.click("#print");
+    await page.waitForFunction(() => document.querySelector("#message").textContent === "Printed 1 label.");
+    assert.equal(await count(), 2);
+    const phone = await browser.newPage({viewport: {width: 360, height: 740}});
+    await phone.addInitScript(() => Object.defineProperty(navigator, "bluetooth", {value: undefined}));
+    await phone.goto(base); await phone.waitForSelector("#unsupported:not([hidden])");
+    await phone.waitForFunction(() => document.querySelector("#state").textContent.startsWith("Connected"));
+    await phone.fill("#text", "Phone"); await phone.waitForSelector("#print:not([disabled])"); await phone.click("#print");
+    await phone.waitForFunction(() => document.querySelector("#message").textContent.startsWith("Printed 1 label"));
+    assert.equal(await count(), 3);
+    if (process.argv[3]) await page.screenshot({path: process.argv[3], fullPage: true});
+    await page.click("#connect"); await page.waitForTimeout(300);
+    assert.match((await tool(url, "print_label", {text: "x"})).content[0].text, /not connected/);
+    assert.deepEqual(errors, []);
+    console.log("browser test passed (local)");
+    await browser.close();
+  }
 })().catch(e => { console.error(e); process.exit(1); });

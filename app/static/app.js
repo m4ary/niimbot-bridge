@@ -3,8 +3,8 @@ import {copy} from "./copy.js";
 
 const DOTS = 8;  // per mm
 const $ = id => document.getElementById(id);
-const {public: isPublic} = await (await fetch("/config")).json();
-let pairing = null;  // set in public mode, where this tab owns the printer
+const {public: isPublic, bluetooth} = await (await fetch("/config")).json();
+let pairing = null;  // set when this tab can own the printer: always in public mode
 let fontSize = null, move = {x: 0, y: 0}, shown = null;  // text: chosen size (null fits), offset in mm, and what the server drew
 let lastSize = null, rollName = null;
 let image = "", timer, sequence = 0, valid = false, printing = false;
@@ -47,7 +47,7 @@ function label() {
           font_size: fontSize, text_x: move.x, text_y: move.y, dither: $("dither").checked};
 }
 
-// Public mode: name the roll in the visitor's printer, and take over the size of a new one.
+// Printer connected to this tab: name its roll, and take over the size of a new one.
 async function identify(barcode) {
   const info = await (await call("/api/label?barcode=" + encodeURIComponent(barcode))).json();
   if (info?.width_mm && localStorage.getItem("roll") !== barcode) {
@@ -59,7 +59,7 @@ async function identify(barcode) {
   return info?.name ?? null;
 }
 async function saveSettings(s) {
-  if (!isPublic) return call("/api/settings", send("PUT", s));
+  if (!isPublic) { await call("/api/settings", send("PUT", s)); pairing?.settingsChanged(); return; }
   localStorage.setItem("settings", JSON.stringify(s));
   pairing.settingsChanged();
 }
@@ -264,7 +264,7 @@ $("form").addEventListener("submit", async e => {
   printing = true; refresh(); say("Printing…");
   try {
     const data = {...label(), copies: Number($("copies").value), density: Number($("density").value)};
-    if (isPublic) {
+    if (isPublic || pairing?.connected()) {
       const {copies, density, ...content} = data;
       await pairing.print(await (await call("/api/preview", send("POST", content))).blob(), copies, density);
       say(`Printed ${copies} label${copies > 1 ? "s" : ""}.`);
@@ -303,16 +303,21 @@ $("scan").onclick = async () => {
   } catch (e) { $("devices").textContent = e.message; }
   $("scan").disabled = false;
 };
+async function useBrowser(local) {
+  $("printerPanel").hidden = true; $("pairPanel").hidden = false;
+  pairing = (await import("/static/pair.js")).start({
+    show, settings: () => ({...size(), density: Number($("density").value)}), identify, local,
+  });
+}
 try {
   const s = await loadSettings();
   $("density").value = s.density;
   setSize(s.width_mm, s.height_mm); refresh();
   if (isPublic) {
-    $("printerPanel").hidden = true; $("pairPanel").hidden = false;
-    pairing = (await import("/static/pair.js")).start({
-      show, say, settings: () => ({...size(), density: Number($("density").value)}), identify,
-    });
+    await useBrowser(false);
   } else {
+    if (!bluetooth) await useBrowser(true);
+    else if (navigator.bluetooth) { $("useBrowser").hidden = false; $("useBrowser").onclick = () => useBrowser(true); }
     const url = `${location.origin}/mcp`, auth = localStorage.getItem("token") ? ' --header "Authorization: Bearer <TOKEN>"' : "";
     $("privateUrl").value = url;
     $("mcpCommand").value = `claude mcp add --transport http niimbot ${url}${auth}`;

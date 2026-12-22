@@ -122,6 +122,7 @@ form details { border:0; padding:0; border-radius:0 } form summary { font-size:.
   <section class="panel" id="pairPanel" hidden>
     <h2>Your printer</h2>
     <p id="unsupported" hidden>This browser cannot use Bluetooth. Open this page in Chrome or Edge on a computer or Android phone.</p>
+    <p class="hint" id="pairHint" hidden>This browser makes the Bluetooth connection, so keep this tab open.</p>
     <button type="button" class="go" id="connect">Connect printer</button>
     <div id="address" hidden>
       <label>Private MCP address<input id="mcpUrl" readonly></label>
@@ -147,6 +148,7 @@ form details { border:0; padding:0; border-radius:0 } form summary { font-size:.
     <div>Using <strong id="target"></strong></div>
     <div class="row"><button type="button" id="check">Check printer</button><button type="button" id="scan">Scan for printers</button></div>
     <div id="devices"></div>
+    <button type="button" class="small" id="useBrowser" hidden>Use this browser's Bluetooth instead</button>
   </div></details>
   <footer class="hint">niimbot-bridge is unofficial and not affiliated with NIIMBOT.</footer>
 </main>

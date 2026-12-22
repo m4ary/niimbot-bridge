@@ -1,6 +1,6 @@
 """Web UI, JSON API and MCP server in one process.
 
-PUBLIC=false: one printer, reached over this machine's Bluetooth.
+PUBLIC=false: one printer, reached over this machine's Bluetooth or through a browser tab that is connected to it.
 PUBLIC=true: every visitor pairs their own printer in their browser; see pairing.py."""
 import asyncio
 import contextlib
@@ -11,6 +11,8 @@ import logging
 import os
 import re
 import secrets
+import socket
+import sys
 import urllib.request
 from pathlib import Path
 from typing import Annotated, Literal
@@ -30,7 +32,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
 from . import catalogue
-from .pairing import SECRET, Limiter, pair, rooms
+from .pairing import LOCAL, SECRET, Limiter, Room, pair, rooms
 from .printer import Printer, PrinterError
 from .render import Label, png, render
 
@@ -97,9 +99,38 @@ def remote_secret(new: bool = False) -> str:
     return secret
 
 
+def has_bluetooth() -> bool:
+    """Whether this server can use its machine's Bluetooth. Docker on a Mac or Windows cannot."""
+    if printer.target == "mock" or sys.platform != "linux":
+        return True
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(1)
+            s.connect("/run/dbus/system_bus_socket")
+        return True
+    except OSError:
+        return False
+
+
+def active() -> Printer | Room:
+    """The printer to use outside public mode: a connected browser tab, else this machine's Bluetooth."""
+    room = rooms.get(LOCAL)
+    if room and room.state.connected:
+        return room
+    if has_bluetooth():
+        return printer
+    if room:
+        return room  # explains that the tab lost its printer
+    raise PrinterError("No printer is connected. Open the label printer page in Chrome or Edge on the computer next to "
+                       "the printer, click Connect printer and keep that tab open.")
+
+
 async def live_status() -> dict:
     """Ask the printer, and adopt the size of a newly loaded roll. A size chosen by hand stays until the roll changes."""
-    status = await printer.status()
+    source = active()
+    status = await source.status()
+    if source is not printer:
+        return {**status, "label_changed": False}  # the tab looks up the roll itself
     barcode = status["label_barcode"]
     info = await catalogue.lookup(barcode)
     changed = bool(info and info["width_mm"] and barcode != settings.roll)
@@ -147,7 +178,7 @@ def room_of(ctx: Context):
 
 def printer_for(ctx: Context):
     if not PUBLIC:
-        return printer
+        return active()
     room = room_of(ctx)
     if room is None:
         raise PrinterError("No printer is paired. Ask the user to open the label printer web page, "
@@ -242,6 +273,9 @@ async def body(request: Request) -> bytes:
 async def get_status(request: Request):
     if request.query_params.get("live") == "1":
         return JSONResponse({**await live_status(), "size": [settings.width_mm, settings.height_mm]})
+    room = rooms.get(LOCAL)
+    if room and room.state.connected:
+        return JSONResponse({**await room.status(), "label_changed": False})
     status = printer.cached()
     info = catalogue.known.get(status["label_barcode"])
     return JSONResponse({**status, "label_name": info and info["name"], "label_changed": False})
@@ -306,7 +340,7 @@ async def post_preview(request: Request):
 @api
 async def post_print(request: Request):
     req = PrintRequest.model_validate_json(await body(request))
-    return JSONResponse({"message": await do_print(req, req.copies, req.density or settings.density, printer)})
+    return JSONResponse({"message": await do_print(req, req.copies, req.density or settings.density, active())})
 
 
 # --- app ------------------------------------------------------------------
@@ -397,7 +431,11 @@ async def index(_):
 
 
 async def config(_):
-    return JSONResponse({"public": PUBLIC})
+    return JSONResponse({"public": PUBLIC, "bluetooth": not PUBLIC and has_bluetooth()})
+
+
+async def pair_local(ws):
+    await pair(ws, local=True, token=TOKEN)
 
 
 async def healthz(_):
@@ -410,10 +448,10 @@ routes = [
     Route("/config", config),
     Mount("/static", StaticFiles(directory=STATIC)),
     Route("/api/preview", post_preview, methods=["POST"]),
+    Route("/api/label", get_label),
+    WebSocketRoute("/pair", pair if PUBLIC else pair_local),
 ]
-if PUBLIC:
-    routes += [WebSocketRoute("/pair", pair), Route("/api/label", get_label)]
-else:
+if not PUBLIC:
     routes += [
         Route("/api/status", get_status),
         Route("/api/scan", get_scan),
