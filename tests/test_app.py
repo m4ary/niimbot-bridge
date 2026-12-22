@@ -1,11 +1,15 @@
 import asyncio
+import contextlib
+import importlib
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 
 os.environ.update(PRINTER="mock", DATA_DIR=tempfile.mkdtemp(), TOKEN="")
 
+import httpx2
 import pytest
 from mcp import Client
 from PIL import Image, ImageChops, ImageOps
@@ -175,3 +179,30 @@ def test_mcp_tools():
                 assert refused.is_error and reason in refused.content[0].text
         await main.printer.close()
     asyncio.run(go())
+
+
+def test_secret_link(monkeypatch):
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    accept = {"accept": "application/json, text/event-stream"}
+    importlib.reload(main)  # the MCP session manager starts only once per load
+    monkeypatch.setattr(main, "TOKEN", "secret")  # the link works without it, but reading the link does not
+    monkeypatch.setattr(main, "tunnel_url", lambda: "https://a-b.trycloudflare.com")
+    with TestClient(main.app) as c, httpx2.Client(base_url="http://127.0.0.1:8081") as remote:
+        assert c.get("/api/remote").status_code == 401
+        auth = {"authorization": "Bearer secret"}
+        link = lambda method="GET": c.request(method, "/api/remote", headers=auth).json()["url"]
+        base, _, secret = link().partition("/mcp/")
+        path = f"/mcp/{secret}"
+        assert base == "https://a-b.trycloudflare.com" and link() == base + path and len(secret) > 40
+        for _ in range(50):
+            with contextlib.suppress(httpx2.ConnectError):
+                remote.get("/")
+                break
+            time.sleep(0.1)
+        assert "print_label" in remote.post(path, json=call, headers=accept).text
+        for other in ["/", "/mcp", "/mcp/", "/mcp/wrong", "/api/settings", "/api/remote", "/healthz", "/static/app.js"]:
+            assert remote.get(other).status_code == 404, other
+        assert link("POST") != base + path
+        assert remote.post(path, json=call, headers=accept).status_code == 404
+        monkeypatch.setattr(main, "tunnel_url", lambda: None)
+        assert link() is None

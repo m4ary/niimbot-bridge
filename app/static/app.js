@@ -318,6 +318,17 @@ try {
     $("mcpCommand").value = `claude mcp add --transport http niimbot ${url}${auth}`;
     $("copyPrivateUrl").onclick = async () => { $("mcpHint").textContent = await copy($("privateUrl")); };
     $("copyCommand").onclick = async () => { $("mcpHint").textContent = await copy($("mcpCommand")); };
+    const remote = async (method = "GET") => {
+      const {url} = await (await call("/api/remote", {method})).json();
+      $("remoteLink").hidden = !url; $("secretUrl").value = url ?? "";
+      $("remoteHint").textContent = url ? "Add this link in Claude as a custom connector. Anyone who has it can print."
+        : "Off. To turn it on, run this in the niimbot-bridge folder, then reload the page: docker compose --profile remote up -d";
+    };
+    $("copySecret").onclick = async () => { $("remoteHint").textContent = await copy($("secretUrl")); };
+    $("newSecret").onclick = () => {
+      if (confirm("The current link stops working. Continue?")) remote("POST").catch(e => { $("remoteHint").textContent = e.message; });
+    };
+    remote().catch(e => { $("remoteHint").textContent = e.message; });
     $("mcpPanel").hidden = false;
     $("target").textContent = s.printer;
     show(await (await call("/api/status")).json());

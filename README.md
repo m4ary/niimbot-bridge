@@ -51,6 +51,22 @@ Optional settings go in a `.env` file next to `compose.yaml`:
 `--header "Authorization: Bearer <TOKEN>"` to the `claude mcp add` command. Put HTTPS in front before making
 the server reachable from the internet.
 
+### Use it from the Claude website or phone app
+
+These need a public `https://` address. One command gives you one, with no account or domain:
+
+```sh
+docker compose --profile remote up -d
+```
+
+Reload the page, copy the link under **Claude website and phone app**, and add it to Claude as a custom connector.
+
+- Anyone who has the link can print. **Get a new link** retires it.
+- Only that link is reachable from the internet. The web page and the rest of the API stay on your network.
+- It uses a free Cloudflare quick tunnel, so labels sent this way pass through Cloudflare. The address changes when
+  the tunnel restarts; copy the new link into Claude when that happens.
+- To turn it off: `docker compose --profile remote stop tunnel`
+
 ## Public mode
 
 Point a domain name at the server and open ports 80 and 443. Caddy gets the HTTPS certificate, which browsers

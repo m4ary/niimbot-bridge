@@ -135,7 +135,13 @@ form details { border:0; padding:0; border-radius:0 } form summary { font-size:.
     <label>MCP address<input id="privateUrl" readonly></label>
     <label>Command for Claude Code<input id="mcpCommand" readonly></label>
     <div class="row"><button type="button" id="copyPrivateUrl">Copy address</button><button type="button" id="copyCommand">Copy command</button></div>
-    <p class="hint" id="mcpHint" role="status">Works from devices that can open this page. The Claude website and phone app cannot reach an address inside your home network.</p>
+    <p class="hint" id="mcpHint" role="status">Works from devices that can open this page.</p>
+    <h2>Claude website and phone app</h2>
+    <div id="remoteLink" hidden>
+      <label>Secret MCP link<input id="secretUrl" readonly></label>
+      <div class="row"><button type="button" id="copySecret">Copy link</button><button type="button" id="newSecret">Get a new link</button></div>
+    </div>
+    <p class="hint" id="remoteHint" role="status"></p>
   </section>
   <details id="printerPanel"><summary>Printer</summary><div class="body">
     <div>Using <strong id="target"></strong></div>

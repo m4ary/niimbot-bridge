@@ -9,10 +9,14 @@ import hmac
 import json
 import logging
 import os
+import re
+import secrets
+import urllib.request
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+import uvicorn
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context, Image as McpImage
 from mcp.server.mcpserver.exceptions import ToolError
@@ -33,6 +37,8 @@ from .render import Label, png, render
 logging.basicConfig(level=logging.INFO)
 TOKEN = os.getenv("TOKEN", "")
 SETTINGS_FILE = Path(os.getenv("DATA_DIR", "data")) / "settings.json"
+SECRET_FILE = SETTINGS_FILE.with_name("remote-secret")
+REMOTE_PORT = 8081  # serves the secret MCP link and nothing else, so it is safe to put behind a tunnel
 PUBLIC = os.getenv("PUBLIC", "").strip().lower() in {"1", "true", "yes", "on"}
 MAX_BODY = (3 if PUBLIC else 8) * 1024 * 1024
 STATIC = Path(__file__).parent / "static"
@@ -76,6 +82,19 @@ def save_settings(new: Settings):
     SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
     SETTINGS_FILE.write_text(new.model_dump_json(indent=2))
     settings = new
+
+
+def remote_secret(new: bool = False) -> str:
+    """The password in the secret MCP link, made on first use."""
+    if not new:
+        with contextlib.suppress(FileNotFoundError):
+            if saved := SECRET_FILE.read_text().strip():
+                return saved
+    secret = secrets.token_urlsafe(32)
+    SECRET_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SECRET_FILE.touch(mode=0o600)
+    SECRET_FILE.write_text(secret)
+    return secret
 
 
 async def live_status() -> dict:
@@ -255,6 +274,23 @@ async def put_settings(request: Request):
     return JSONResponse(new.model_dump())
 
 
+def tunnel_url() -> str | None:
+    """The public address of the optional tunnel container in compose.yaml, or None while it is off."""
+    try:
+        with urllib.request.urlopen("http://tunnel:2000/quicktunnel", timeout=3) as response:
+            host = json.loads(response.read(1000))["hostname"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return f"https://{host}" if re.fullmatch(r"[a-z0-9-]+\.trycloudflare\.com", host) else None
+
+
+@api
+async def remote_link(request: Request):
+    """The secret link, or null while the tunnel is off. POST replaces it, which stops the old one."""
+    base = await asyncio.to_thread(tunnel_url)
+    return JSONResponse({"url": base and f"{base}/mcp/{remote_secret(new=request.method == 'POST')}"})
+
+
 @api
 async def post_preview(request: Request):
     label = Label.model_validate_json(await body(request))
@@ -279,7 +315,7 @@ HEADERS = [
     (b"content-security-policy", b"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
                                  b"worker-src blob:; frame-ancestors 'none'; base-uri 'none'"),
 ]
-api_limit, mcp_limit = Limiter(120), Limiter(120)
+api_limit, mcp_limit, remote_limit = Limiter(120), Limiter(120), Limiter(120)
 
 
 class Guard:
@@ -325,10 +361,34 @@ mcp_app = mcp.streamable_http_app(
     transport_security=TransportSecuritySettings(validate_host=False, allowed_origins=[]))
 
 
+async def remote_app(scope, receive, send):
+    """What the internet may reach in private mode: MCP at the secret link."""
+    if scope["type"] != "http":
+        return
+    if not hmac.compare_digest(scope["path"].encode(), f"/mcp/{remote_secret()}".encode()):
+        return await JSONResponse({"error": "Not found"}, 404)(scope, receive, send)
+    if not remote_limit.allow("remote"):
+        return await JSONResponse({"error": "Too many requests; wait a minute"}, 429)(scope, receive, send)
+    await mcp_app({**scope, "path": "/mcp", "raw_path": b"/mcp"}, receive, send)
+
+
+class RemoteServer(uvicorn.Server):
+    def capture_signals(self):  # the main server handles Ctrl+C and docker stop
+        return contextlib.nullcontext()
+
+
 @contextlib.asynccontextmanager
 async def lifespan(_):
     async with mcp.session_manager.run():
-        yield
+        if PUBLIC:
+            yield
+        else:
+            remote = RemoteServer(uvicorn.Config(remote_app, host="0.0.0.0", port=REMOTE_PORT, lifespan="off",
+                                                 ws="none", access_log=False, timeout_graceful_shutdown=5))
+            serving = asyncio.create_task(remote.serve())
+            yield
+            remote.should_exit = True
+            await serving
     await printer.close()
 
 
@@ -360,5 +420,6 @@ else:
         Route("/api/settings", get_settings, methods=["GET"]),
         Route("/api/settings", put_settings, methods=["PUT"]),
         Route("/api/print", post_print, methods=["POST"]),
+        Route("/api/remote", remote_link, methods=["GET", "POST"]),
     ]
 app = Guard(Starlette(lifespan=lifespan, routes=[*routes, Mount("/", mcp_app)]))
