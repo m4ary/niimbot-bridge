@@ -107,8 +107,10 @@ def layout(lines: list[str], size: int, align: str):
     return placed, (min(left), min(top), max(right), max(bottom))
 
 
-def draw(canvas, text: str, box: tuple[int, int, int, int], size: int | None, align: str):
-    """Draw text in the box, at the given size or the largest that fits."""
+def draw(canvas, text: str, box: tuple[int, int, int, int], size: int | None, align: str, move=(0, 0)):
+    """Draw text in the box, at the given size or the largest that fits, then moved by some dots.
+
+    Moving can leave the box but not the label. Returns the size, the (x, y, width, height) covered and the move that was possible."""
     check(text)
     left, top, right, bottom = box
     pen = ImageDraw.Draw(canvas)
@@ -122,7 +124,10 @@ def draw(canvas, text: str, box: tuple[int, int, int, int], size: int | None, al
         if slack >= 0 and spare >= 0:
             dx = left - x0 + {"left": 0, "center": slack // 2, "right": slack}[align]
             dy = top - y0 + spare // 2
+            home = dx, dy
+            dx = min(max(dx + move[0], -x0), canvas.width - x1)
+            dy = min(max(dy + move[1], -y0), canvas.height - y1)
             for x, y, font, run in placed:
                 pen.text((x + dx, y + dy), run, font=font, fill=0, anchor="ls")
-            return
+            return candidate, (x0 + dx, y0 + dy, x1 - x0, y1 - y0), (dx - home[0], dy - home[1])
     raise ValueError("Text does not fit; shorten it, use a smaller font size or a longer label")

@@ -11,6 +11,7 @@ services:
     security_opt: [no-new-privileges:true]
     environment:
       PUBLIC: "true"
+      LABEL_LOOKUP: ${LABEL_LOOKUP:-true}
       FORWARDED_ALLOW_IPS: "*"    # only Caddy can reach this container, so its client address can be trusted
   caddy:                          # gets the HTTPS certificate; Web Bluetooth only works over HTTPS
     image: caddy:2

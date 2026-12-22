@@ -32,6 +32,7 @@ class State(BaseModel):
     battery_percent: Annotated[int, Field(ge=0, le=100)] | None = None
     labels_remaining: Annotated[int, Field(ge=0)] | None = None
     labels_total: Annotated[int, Field(ge=0)] | None = None
+    label_name: Name | None = None
     width_mm: Annotated[float, Field(ge=10, le=120)] = 40
     height_mm: Annotated[float, Field(ge=6, le=16)] = 12
     density: Annotated[int, Field(ge=1, le=3)] = 2

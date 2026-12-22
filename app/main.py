@@ -25,6 +25,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
+from . import catalogue
 from .pairing import SECRET, Limiter, pair, rooms
 from .printer import Printer, PrinterError
 from .render import Label, png, render
@@ -48,6 +49,7 @@ class Settings(BaseModel):
     width_mm: Annotated[float, Field(ge=10, le=120)] = 40
     height_mm: Annotated[float, Field(ge=6, le=16)] = 12
     density: Density = 2
+    roll: Annotated[str, Field(max_length=64)] | None = None  # barcode the size was last taken from
 
 
 class PrintRequest(Label):
@@ -69,6 +71,25 @@ settings = load_settings()
 printer = Printer(settings.printer)
 
 
+def save_settings(new: Settings):
+    global settings
+    SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SETTINGS_FILE.write_text(new.model_dump_json(indent=2))
+    settings = new
+
+
+async def live_status() -> dict:
+    """Ask the printer, and adopt the size of a newly loaded roll. A size chosen by hand stays until the roll changes."""
+    status = await printer.status()
+    barcode = status["label_barcode"]
+    info = await catalogue.lookup(barcode)
+    changed = bool(info and info["width_mm"] and barcode != settings.roll)
+    if changed:
+        save_settings(settings.model_copy(update={
+            "width_mm": info["width_mm"], "height_mm": info["height_mm"], "roll": barcode}))
+    return {**status, "label_name": info and info["name"], "label_changed": changed}
+
+
 rendering = asyncio.Semaphore(4)
 
 
@@ -86,8 +107,8 @@ async def do_print(label: Label, copies: int, density: int, printer) -> str:
 
 # --- MCP ------------------------------------------------------------------
 mcp = MCPServer("niimbot-bridge", instructions=(
-    "Prints small labels on a NIIMBOT D110 thermal printer. Printing uses up physical labels: call "
-    "preview_label first, look at the image, and print only what the user asked for. If a print fails, "
+    "Prints small labels on a NIIMBOT D110 thermal printer. Call printer_status first: it detects the loaded label "
+    "and its size. Printing uses up physical labels: call preview_label, look at the image, and print only what the user asked for. If a print fails, "
     "do not retry blindly, because some copies may already have printed."))
 
 Text = Annotated[str, Field(description="Text, sized to fill the label. Emoji work and print in black and white. Use \\n for line breaks.")]
@@ -96,7 +117,9 @@ Img = Annotated[str, Field(description="Base64 PNG or JPEG placed left of the te
 Width = Annotated[float | None, Field(description="Label length in mm. Omit for the loaded roll's saved size.")]
 Height = Annotated[float | None, Field(description="Label height in mm. Omit for the saved size.")]
 Align = Literal["left", "center", "right"]
-FontSize = Annotated[int | None, Field(description="Font size in dots (8 per mm). Omit to fit automatically.")]
+FontSize = Annotated[int | None, Field(description="Font size in dots (8 per mm), 8-96. Omit to fit automatically.")]
+TextX = Annotated[float, Field(description="Move the text right by this many mm (negative: left).")]
+TextY = Annotated[float, Field(description="Move the text down by this many mm (negative: up).")]
 
 
 def room_of(ctx: Context):
@@ -121,9 +144,10 @@ def defaults_for(ctx: Context):
     return room.state if room else Settings()
 
 
-def make_label(saved, text, qr, image, width_mm, height_mm, align, font_size, dither) -> Label:
+def make_label(saved, text, qr, image, width_mm, height_mm, align, font_size, text_x, text_y, dither) -> Label:
     return Label(text=text, qr=qr, image=image, width_mm=width_mm or saved.width_mm,
-                 height_mm=height_mm or saved.height_mm, align=align, font_size=font_size, dither=dither)
+                 height_mm=height_mm or saved.height_mm, align=align, font_size=font_size,
+                 text_x=text_x, text_y=text_y, dither=dither)
 
 
 def explain(exc: Exception) -> str:
@@ -148,28 +172,29 @@ def tool(**hints):
 
 @tool(read_only_hint=True)
 async def printer_status(ctx: Context) -> dict:
-    """Connect to the printer and report battery, labels remaining and the saved label size."""
-    status, saved = await printer_for(ctx).status(), defaults_for(ctx)
+    """Connect to the printer and report battery, the loaded label roll and the label size in use."""
+    status = await (printer_for(ctx).status() if PUBLIC else live_status())
+    saved = defaults_for(ctx)
     return {**status, "label": {k: getattr(saved, k) for k in ("width_mm", "height_mm", "density")}}
 
 
 @tool(read_only_hint=True)
 async def preview_label(ctx: Context, text: Text = "", qr: Qr = "", image: Img = "", width_mm: Width = None,
                         height_mm: Height = None, align: Align = "center", font_size: FontSize = None,
-                        dither: bool = False) -> McpImage:
+                        text_x: TextX = 0, text_y: TextY = 0, dither: bool = False) -> McpImage:
     """Show exactly what would print, enlarged 3x. Nothing is printed."""
-    label = make_label(defaults_for(ctx), text, qr, image, width_mm, height_mm, align, font_size, dither)
+    label = make_label(defaults_for(ctx), text, qr, image, width_mm, height_mm, align, font_size, text_x, text_y, dither)
     return McpImage(data=png(await draw(label), 3), format="png")
 
 
 @tool(read_only_hint=False, destructive_hint=False, idempotent_hint=False)
 async def print_label(ctx: Context, text: Text = "", qr: Qr = "", image: Img = "", width_mm: Width = None,
                       height_mm: Height = None, align: Align = "center", font_size: FontSize = None,
-                      dither: bool = False, copies: Copies = 1,
+                      text_x: TextX = 0, text_y: TextY = 0, dither: bool = False, copies: Copies = 1,
                       density: Annotated[Density | None, Field(description="Darkness 1-3.")] = None) -> str:
     """Print a label on paper. Takes the same content options as preview_label."""
     saved = defaults_for(ctx)
-    label = make_label(saved, text, qr, image, width_mm, height_mm, align, font_size, dither)
+    label = make_label(saved, text, qr, image, width_mm, height_mm, align, font_size, text_x, text_y, dither)
     return await do_print(label, copies, density or saved.density, printer_for(ctx))
 
 
@@ -196,8 +221,16 @@ async def body(request: Request) -> bytes:
 
 @api
 async def get_status(request: Request):
-    live = request.query_params.get("live") == "1"
-    return JSONResponse({**(await printer.status() if live else printer.cached())})
+    if request.query_params.get("live") == "1":
+        return JSONResponse({**await live_status(), "size": [settings.width_mm, settings.height_mm]})
+    status = printer.cached()
+    info = catalogue.known.get(status["label_barcode"])
+    return JSONResponse({**status, "label_name": info and info["name"], "label_changed": False})
+
+
+@api
+async def get_label(request: Request):
+    return JSONResponse(await catalogue.lookup(request.query_params.get("barcode")))
 
 
 @api
@@ -212,14 +245,11 @@ async def get_settings(request: Request):
 
 @api
 async def put_settings(request: Request):
-    global settings
     changes = json.loads(await body(request))
     if not isinstance(changes, dict):
         raise ValueError("Expected a JSON object")
     new = Settings.model_validate({**settings.model_dump(), **changes})
-    SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS_FILE.write_text(new.model_dump_json(indent=2))
-    settings = new
+    save_settings(new)
     if new.printer != printer.target:
         await printer.set_target(new.printer)
     return JSONResponse(new.model_dump())
@@ -228,7 +258,13 @@ async def put_settings(request: Request):
 @api
 async def post_preview(request: Request):
     label = Label.model_validate_json(await body(request))
-    return Response(png(await draw(label)), media_type="image/png")
+    img = await draw(label)
+    headers = {}
+    if img.info["text"]:
+        size, box, moved = img.info["text"]
+        headers = {"X-Text-Size": str(size), "X-Text-Box": ",".join(map(str, box)),
+                   "X-Text-Move": ",".join(map(str, moved))}
+    return Response(png(img), media_type="image/png", headers=headers)
 
 
 @api
@@ -316,7 +352,7 @@ routes = [
     Route("/api/preview", post_preview, methods=["POST"]),
 ]
 if PUBLIC:
-    routes += [WebSocketRoute("/pair", pair)]
+    routes += [WebSocketRoute("/pair", pair), Route("/api/label", get_label)]
 else:
     routes += [
         Route("/api/status", get_status),

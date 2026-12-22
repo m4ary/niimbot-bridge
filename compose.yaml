@@ -11,6 +11,7 @@ services:
       PUBLIC: "false"
       PRINTER: ${PRINTER:-D110}   # name prefix or Bluetooth address; "mock" simulates a printer
       TOKEN: ${TOKEN:-}           # when set, the API and MCP require "Authorization: Bearer <TOKEN>"
+      LABEL_LOOKUP: ${LABEL_LOOKUP:-true}   # look up the loaded roll's name and size by barcode at NIIMBOT
     volumes:
       - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket   # talk to the Pi's own BlueZ
       - data:/data

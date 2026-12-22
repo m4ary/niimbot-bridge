@@ -24,6 +24,8 @@ class Label(BaseModel):
     height_mm: Annotated[float, Field(ge=6, le=16)] = 12
     align: Literal["left", "center", "right"] = "center"
     font_size: Annotated[int | None, Field(ge=8, le=96)] = None  # dots; None fits the largest size
+    text_x: Annotated[float, Field(ge=-120, le=120)] = 0  # mm from the automatic position, right is positive
+    text_y: Annotated[float, Field(ge=-16, le=16)] = 0  # down is positive
     dither: bool = False
 
 
@@ -52,6 +54,7 @@ def _qr(data: str, height: int) -> Image.Image:
 
 
 def render(label: Label) -> Image.Image:
+    """The label as printed. info["text"] holds the font size, box and move of the text, for the editor."""
     if not (label.text.strip() or label.qr or label.image):
         raise ValueError("The label is empty; give it text, a QR code or an image")
     # Rolls wider than the 12 mm print head keep an unprinted strip at the edges.
@@ -77,11 +80,16 @@ def render(label: Label) -> Image.Image:
     for part in parts:
         canvas.paste(part, (x, (height - part.height) // 2))
         x += part.width + GAP
+    text = None
     if label.text.strip():
         if right - x < 16:
             raise ValueError("No room left for the text; use a longer label")
-        typeset.draw(canvas, label.text.strip(), (x, MARGIN_Y, right, height - MARGIN_Y), label.font_size, label.align)
-    return canvas.convert("1", dither=Image.Dither.NONE)
+        move = round(label.text_x * DOTS_PER_MM), round(label.text_y * DOTS_PER_MM)
+        text = typeset.draw(canvas, label.text.strip(), (x, MARGIN_Y, right, height - MARGIN_Y), label.font_size,
+                            label.align, move)
+    out = canvas.convert("1", dither=Image.Dither.NONE)
+    out.info["text"] = text
+    return out
 
 
 def png(img: Image.Image, scale: int = 1) -> bytes:

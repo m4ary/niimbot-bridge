@@ -1,8 +1,12 @@
 import emoji from "./emoji.js";
+import {copy} from "./copy.js";
 
+const DOTS = 8;  // per mm
 const $ = id => document.getElementById(id);
 const {public: isPublic} = await (await fetch("/config")).json();
 let pairing = null;  // set in public mode, where this tab owns the printer
+let fontSize = null, move = {x: 0, y: 0}, shown = null;  // text: chosen size (null fits), offset in mm, and what the server drew
+let lastSize = null, rollName = null;
 let image = "", timer, sequence = 0, valid = false, printing = false;
 
 async function call(path, options = {}) {
@@ -30,7 +34,7 @@ function refresh() {
 function showSize() {
   const {width_mm, height_mm} = size();
   $("custom").hidden = $("size").value !== "custom";
-  $("dims").textContent = `${width_mm} × ${height_mm} mm` + (height_mm > 12 ? ", printed area 12 mm high" : "");
+  $("dims").textContent = `${width_mm} × ${height_mm} mm` + (height_mm > 12 ? ", printed area 12 mm high" : "") + (rollName ? ` · ${rollName}` : "");
   $("paper").style.aspectRatio = `${width_mm} / ${Math.min(height_mm, 12)}`;
 }
 
@@ -40,9 +44,20 @@ function size() {
 }
 function label() {
   return {text: $("text").value, qr: $("qr").value, image, ...size(), align: $("form").elements.align.value,
-          font_size: $("font").value ? Number($("font").value) : null, dither: $("dither").checked};
+          font_size: fontSize, text_x: move.x, text_y: move.y, dither: $("dither").checked};
 }
 
+// Public mode: name the roll in the visitor's printer, and take over the size of a new one.
+async function identify(barcode) {
+  const info = await (await call("/api/label?barcode=" + encodeURIComponent(barcode))).json();
+  if (info?.width_mm && localStorage.getItem("roll") !== barcode) {
+    localStorage.setItem("roll", barcode);
+    setSize(info.width_mm, info.height_mm);
+    await saveSettings({...size(), density: Number($("density").value)});
+    say(`Detected ${info.name ?? "the label"}: size set to ${info.width_mm} × ${info.height_mm} mm.`);
+  }
+  return info?.name ?? null;
+}
 async function saveSettings(s) {
   if (!isPublic) return call("/api/settings", send("PUT", s));
   localStorage.setItem("settings", JSON.stringify(s));
@@ -58,17 +73,30 @@ async function preview() {
   const mine = ++sequence, data = label();
   valid = false; refresh();
   if (!data.text.trim() && !data.qr && !data.image) {
-    $("preview").hidden = true; $("empty").hidden = false; $("paper").classList.remove("stale"); say(""); return;
+    shown = null; showText(); $("preview").hidden = true; $("empty").hidden = false; $("paper").classList.remove("stale"); say(""); return;
   }
   try {
-    const blob = await (await call("/api/preview", send("POST", data))).blob();
+    const res = await call("/api/preview", send("POST", data)), blob = await res.blob();
     if (mine !== sequence) return;
     URL.revokeObjectURL($("preview").src);
     $("preview").src = URL.createObjectURL(blob);
     $("preview").hidden = false; $("empty").hidden = true; $("paper").classList.remove("stale");
+    await $("preview").decode().catch(() => {});
+    const box = res.headers.get("X-Text-Box");
+    shown = box && {box: box.split(",").map(Number), size: Number(res.headers.get("X-Text-Size"))};
+    if (box) {  // the server stops the text at the label's edge, so forget the part of the move it could not make
+      const [x, y] = res.headers.get("X-Text-Move").split(",").map(Number);
+      move.x += x / DOTS - data.text_x; move.y += y / DOTS - data.text_y;
+    }
+    lastSize = fontSize; showText();
     valid = true; if (!printing) say("");
   } catch (e) {
-    if (mine === sequence) { say(e.message, true); $("paper").classList.add("stale"); }  // the old preview no longer matches
+    if (mine === sequence && fontSize !== null && fontSize !== lastSize && e.message.startsWith("Text does not fit")) {
+      fontSize = lastSize;  // a size change went too far: go back to the last one that worked
+      await preview(); say("That is as large as the text can be on this label.");
+      return;
+    }
+    if (mine === sequence) { shown = null; showText(); say(e.message, true); $("paper").classList.add("stale"); }  // the old preview no longer matches
   }
   refresh();
 }
@@ -81,6 +109,14 @@ function show(s) {
   if (s.labels_remaining != null) parts.push(s.labels_remaining + " labels left");
   $("state").textContent = parts.join(" · ");
   $("state").classList.toggle("on", Boolean(s.connected));
+  rollName = s.label_name ?? null; showSize();
+  if (s.label_changed) { setSize(...s.size); say(`Detected ${s.label_name ?? "the label"}: size set to ${s.size[0]} × ${s.size[1]} mm.`); }
+}
+function setSize(w, h) {
+  const value = `${w}x${h}`;
+  $("size").value = [...$("size").options].some(o => o.value === value) ? value : "custom";
+  $("w").value = w; $("h").value = h;
+  showSize(); changed();
 }
 async function check() {
   $("check").disabled = true; $("devices").textContent = ""; $("state").textContent = "Connecting…";
@@ -92,6 +128,8 @@ async function check() {
 $("form").addEventListener("input", e => {
   if (e.target.id === "image") return;
   if (e.target.id === "copies") return refresh();
+  if (e.target.id === "font") { fontSize = Number($("font").value); $("fontLabel").textContent = `Text size: ${fontSize}`; }
+  if (e.target.name === "align") move.x = 0;
   if (e.target.id === "size") {
     if ($("size").value === "custom") { $("w").value ||= 40; $("h").value ||= 12; }
   }
@@ -160,6 +198,63 @@ $("emojiToggle").onclick = () => {
   $("emojiToggle").setAttribute("aria-expanded", open);
   $("emojiToggle").textContent = open ? "Close emoji" : "Add emoji";
 };
+// --- moving and resizing the text on the preview ---------------------------
+const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
+function showText() {
+  $("textBox").hidden = $("dragHint").hidden = !shown;
+  if (shown) {
+    const [x, y, w, h] = shown.box, img = $("preview"), set = (k, v, total) => { $("textBox").style[k] = `${v / total * 100}%`; };
+    set("left", x, img.naturalWidth); set("width", w, img.naturalWidth);
+    set("top", y, img.naturalHeight); set("height", h, img.naturalHeight);
+    $("font").value = shown.size;
+  }
+  $("fontLabel").textContent = fontSize === null ? "Text size: fits the label" : `Text size: ${fontSize}`;
+  $("resetText").disabled = fontSize === null && !move.x && !move.y;
+}
+function moveBy(dx, dy) {  // in dots, kept on the label
+  const [x, y, w, h] = shown.box, img = $("preview");
+  dx = clamp(Math.round(dx), -x, img.naturalWidth - x - w); dy = clamp(Math.round(dy), -y, img.naturalHeight - y - h);
+  move.x += dx / DOTS; move.y += dy / DOTS;
+  shown = {...shown, box: [x + dx, y + dy, w, h]};
+}
+$("textBox").addEventListener("pointerdown", e => {
+  if (!shown || e.button) return;
+  e.preventDefault(); $("textBox").focus({preventScroll: true});
+  const box = $("textBox"), start = shown, resizing = e.target === $("grip"), scale = $("preview").naturalWidth / $("preview").clientWidth;
+  const [x, y, w, h] = start.box, W = $("preview").naturalWidth, H = $("preview").naturalHeight;
+  let dx = 0, dy = 0, size = start.size;
+  box.setPointerCapture(e.pointerId); box.classList.add("active");
+  const drag = ev => {
+    dx = (ev.clientX - e.clientX) * scale; dy = (ev.clientY - e.clientY) * scale;
+    if (resizing) {
+      const factor = Math.max((w + dx) / w, (h + dy) / h);
+      size = clamp(Math.round(start.size * factor), 8, 96);
+      box.style.width = `${w * size / start.size / W * 100}%`; box.style.height = `${h * size / start.size / H * 100}%`;
+    } else {
+      box.style.left = `${clamp(x + dx, 0, W - w) / W * 100}%`; box.style.top = `${clamp(y + dy, 0, H - h) / H * 100}%`;
+    }
+  };
+  const stop = ev => {
+    box.removeEventListener("pointermove", drag); box.removeEventListener("pointerup", stop); box.removeEventListener("pointercancel", stop);
+    box.classList.remove("active");
+    if (ev.type === "pointercancel" || shown !== start) return showText();
+    if (resizing && size !== start.size) fontSize = size;
+    else if (!resizing && (dx || dy)) moveBy(dx, dy);
+    else return showText();
+    changed();
+  };
+  box.addEventListener("pointermove", drag); box.addEventListener("pointerup", stop); box.addEventListener("pointercancel", stop);
+});
+$("textBox").addEventListener("keydown", e => {
+  const step = {ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4]}[e.key];
+  if (!shown || (!step && !["+", "=", "-"].includes(e.key))) return;
+  e.preventDefault();
+  if (step) { moveBy(...step); showText(); }
+  else fontSize = clamp((fontSize ?? shown.size) + (e.key === "-" ? -2 : 2), 8, 96);
+  changed();
+});
+$("resetText").onclick = () => { fontSize = null; move = {x: 0, y: 0}; changed(); };
+
 function step(by) { $("copies").value = Math.min(50, Math.max(1, (Number($("copies").value) || 1) + by)); refresh(); }
 $("fewer").onclick = () => step(-1);
 $("more").onclick = () => step(1);
@@ -185,30 +280,45 @@ $("scan").onclick = async () => {
   $("scan").disabled = true; $("devices").textContent = "Scanning…";
   try {
     const found = await (await call("/api/scan")).json();
-    $("devices").textContent = found.length ? "" : "Nothing found. Turn the printer on and close the NIIMBOT phone app.";
+    const printers = found.filter(d => d.niimbot), others = found.filter(d => !d.niimbot);
+    $("devices").textContent = printers.length ? "" : "No NIIMBOT printer found. Turn it on, move it closer and close the NIIMBOT phone app.";
+    const more = document.createElement("details"), title = document.createElement("summary"), list = document.createElement("div");
+    title.textContent = `Other Bluetooth devices (${others.length})`; list.className = "body"; more.append(title, list);
     for (const d of found) {
       const b = document.createElement("button");
-      b.type = "button"; b.textContent = `${d.name} (${d.address}, ${d.rssi} dBm)`;
+      b.type = "button"; b.textContent = `${d.name} (${d.address}, ${d.rssi > -70 ? "strong" : d.rssi > -85 ? "fair" : "weak"} signal)`;
+      if (d.niimbot) {
+        const badge = document.createElement("span");
+        badge.className = d.supported ? "badge" : "badge off";
+        badge.textContent = d.supported ? `NIIMBOT ${d.model}` : `NIIMBOT ${d.model ?? ""}, not supported`;
+        b.append(badge);
+      }
       b.onclick = async () => {
         try { await call("/api/settings", send("PUT", {printer: d.address})); $("devices").textContent = ""; $("target").textContent = d.address; check(); }
         catch (e) { $("devices").textContent = e.message; }
       };
-      $("devices").append(b);
+      (d.niimbot ? $("devices") : list).append(b);
     }
+    if (others.length) $("devices").append(more);
   } catch (e) { $("devices").textContent = e.message; }
   $("scan").disabled = false;
 };
 try {
-  const s = await loadSettings(), value = `${s.width_mm}x${s.height_mm}`;
-  $("size").value = [...$("size").options].some(o => o.value === value) ? value : "custom";
-  $("w").value = s.width_mm; $("h").value = s.height_mm; $("density").value = s.density;
-  showSize(); refresh();
+  const s = await loadSettings();
+  $("density").value = s.density;
+  setSize(s.width_mm, s.height_mm); refresh();
   if (isPublic) {
     $("printerPanel").hidden = true; $("pairPanel").hidden = false;
     pairing = (await import("/static/pair.js")).start({
-      show, say, settings: () => ({...size(), density: Number($("density").value)}),
+      show, say, settings: () => ({...size(), density: Number($("density").value)}), identify,
     });
   } else {
+    const url = `${location.origin}/mcp`, auth = localStorage.getItem("token") ? ' --header "Authorization: Bearer <TOKEN>"' : "";
+    $("privateUrl").value = url;
+    $("mcpCommand").value = `claude mcp add --transport http niimbot ${url}${auth}`;
+    $("copyPrivateUrl").onclick = async () => { $("mcpHint").textContent = await copy($("privateUrl")); };
+    $("copyCommand").onclick = async () => { $("mcpHint").textContent = await copy($("mcpCommand")); };
+    $("mcpPanel").hidden = false;
     $("target").textContent = s.printer;
     show(await (await call("/api/status")).json());
   }

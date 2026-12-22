@@ -7,13 +7,10 @@ Print labels on a NIIMBOT D110 from a web page or from an AI assistant such as C
 
 <img src="docs/screenshot.png" width="520" alt="Web page with a label preview showing a QR code and the text Spare fuses 10 A, and the printing options below it">
 
-- **Labels:** text that sizes itself to fit, emoji, QR codes and images, with a preview of the exact dots that print.
+- **Labels:** text that sizes itself to fit, emoji, QR codes and images, with a preview of the exact dots that print. Drag the text to move it, or its corner to resize it.
+- **Knows your labels:** detects the loaded roll and sets the label size.
 - **MCP tools:** Claude can check the printer, show you a preview and print.
 - **Your printer or everyone's:** use a Raspberry Pi's Bluetooth, or let each visitor pair their own printer in the browser.
-
-> [!NOTE]
-> **Status: early.** The automated tests use simulated printers. The project as a whole has not been confirmed
-> on a real D110 yet. If you try it, please open an issue and say how it went.
 
 ## Choose a mode
 
@@ -36,7 +33,7 @@ docker compose up -d
 
 1. Turn the printer on and close the NIIMBOT phone app. The printer accepts one connection at a time.
 2. Open `http://<host>:8080` and choose **Printer > Check printer**. There is no need to pair it with the system first.
-3. Connect Claude Code:
+3. Connect Claude Code. The page shows this command under **Connect Claude**:
 
    ```sh
    claude mcp add --transport http niimbot http://<host>:8080/mcp
@@ -47,6 +44,7 @@ Optional settings go in a `.env` file next to `compose.yaml`:
 | Variable | Default | |
 |---|---|---|
 | `PRINTER` | `D110` | Name prefix or Bluetooth address. A choice saved in the web page wins. `mock` simulates a printer. |
+| `LABEL_LOOKUP` | `true` | Look up the name and size of the loaded roll. Sends only its product barcode to NIIMBOT's server. |
 | `TOKEN` | none | Require this token for the web page and MCP. |
 
 **Without `TOKEN`, anyone on your network can print.** With it, add
@@ -77,11 +75,12 @@ Claude as a custom connector.
 
 | Tool | |
 |---|---|
-| `printer_status` | Battery, labels remaining and the saved label size |
+| `printer_status` | Battery, labels remaining, and the name and size of the loaded roll |
 | `preview_label` | Returns the label as an image. Prints nothing. |
 | `print_label` | Prints 1 to 50 copies |
 
-Both label tools take `text`, `qr`, `image` (base64), `width_mm`, `height_mm`, `align`, `font_size` and `dither`.
+Both label tools take `text`, `qr`, `image` (base64), `width_mm`, `height_mm`, `align`, `font_size`,
+`text_x`, `text_y` (move the text, in mm) and `dither`.
 Try asking: *"Make a label for the fuse box that says Spare fuses, 10 A. Show me first."*
 
 ## Troubleshooting
@@ -94,33 +93,6 @@ Try asking: *"Make a label for the fuse box that says Spare fuses, 10 A. Show me
 | "These characters cannot be printed" | The built-in fonts cover Latin, Greek, Cyrillic, Arabic and emoji, but not Chinese, Japanese or Korean |
 | Blank strip on 15 mm labels | Expected: the D110's print head is 12 mm wide |
 | The phone app cannot connect | Wait a minute: the private-mode connection closes after 60 idle seconds |
-
-## Development
-
-Try it without a printer:
-
-```sh
-PRINTER=mock docker compose up --build
-```
-
-Run the tests:
-
-```sh
-docker build -t niimbot-bridge .
-docker run --rm -v "$PWD/tests:/srv/tests:ro" niimbot-bridge \
-  sh -c "pip install -q pytest httpx2 && python -m pytest -q -p no:cacheprovider tests"
-```
-
-`node tests/browser.js http://localhost:8080` checks public mode in Chromium with a simulated Bluetooth printer.
-It needs Playwright and a running container with `PUBLIC=true`.
-
-| Path | |
-|---|---|
-| `app/main.py` | Routes, MCP tools and access rules |
-| `app/render.py` | Turns a label into a 1-bit image |
-| `app/typeset.py` | Lays out text mixed with emoji |
-| `app/printer.py` | Private mode: finds the printer and shares the connection |
-| `app/pairing.py`, `app/static/pair.js` | Public mode: relays jobs to the visitor's tab |
 
 ## Credits
 

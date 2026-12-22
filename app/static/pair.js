@@ -1,9 +1,12 @@
 // Public mode: this tab talks to the printer over Web Bluetooth and takes MCP jobs from the server.
 // The NIIMBOT protocol is niimbluelib's; see niimbluelib/VENDORED.md.
+import {copy} from "./copy.js";
+
 const $ = id => document.getElementById(id);
 
-export function start({show, say, settings}) {
+export function start({show, say, settings, identify}) {
   let lib, client, name = null, socket = null, retry = 1000, queue = Promise.resolve(), last = "", wakeLock = null;
+  let barcode = null, labelName = null;
   let secret = localStorage.getItem("secret") || newSecret();
 
   function newSecret() {
@@ -22,8 +25,17 @@ export function start({show, say, settings}) {
       connected: on, printer: name, model: on ? client.getModelMetadata()?.model ?? null : null,
       battery_percent: on ? client.getPrinterInfo().batteryPercents ?? null : null,
       labels_remaining: known ? Math.max(0, paper.allPaper - paper.usedPaper) : null,
-      labels_total: known ? paper.allPaper : null, ...settings(),
+      labels_total: known ? paper.allPaper : null, label_name: known ? labelName : null, ...settings(),
     };
+  }
+  function readRoll() {
+    const found = client.getRfidInfo().labelRfidInfo?.barCode || null;
+    if (found && found !== barcode) {
+      barcode = found; labelName = null;
+      identify(found).then(name => { if (barcode === found) { labelName = name; update(); } })
+        .catch(e => { barcode = null; console.warn("Label lookup failed", e); });
+    }
+    update();
   }
   function update() {
     const now = state(), text = JSON.stringify(now);
@@ -48,7 +60,7 @@ export function start({show, say, settings}) {
     client = new lib.NiimbotBluetoothClient();
     client.setHeartbeatInterval(5000);
     client.on("heartbeat", update);
-    client.on("rfidinfofetched", update);
+    client.on("rfidinfofetched", readRoll);
     client.on("disconnect", () => { wakeLock?.release().catch(() => {}); wakeLock = null; update(); });
   }
   async function keepAwake() {
@@ -137,10 +149,7 @@ export function start({show, say, settings}) {
   }
 
   $("connect").onclick = async () => { await toggle(); };
-  $("copyUrl").onclick = async () => {
-    try { await navigator.clipboard.writeText($("mcpUrl").value); note("Address copied."); }
-    catch { $("mcpUrl").select(); }
-  };
+  $("copyUrl").onclick = async () => note(await copy($("mcpUrl")));
   $("newUrl").onclick = () => {
     secret = newSecret();
     const old = socket; socket = null; old?.close();

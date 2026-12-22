@@ -18,12 +18,20 @@ h1 { font-size:1.3rem; margin:0; letter-spacing:-.01em } h2 { font-size:1rem; ma
 #state::before { content:""; display:inline-block; width:8px; height:8px; margin-right:7px; border-radius:50%; background:var(--line) }
 #state.on::before { background:var(--go) }
 .stage { background:var(--tape); border-radius:14px; padding:26px 20px 12px; display:grid; gap:12px; justify-items:center }
-.paper { width:100%; max-width:520px; min-height:84px; display:grid; place-items:center; background:#fff; color:#6b726e; border-radius:8px; box-shadow:0 1px 2px #0002, 0 6px 18px #0002; overflow:hidden }
+.paper { width:100%; max-width:520px; display:grid; place-items:center; background:#fff; color:#6b726e; border-radius:8px; box-shadow:0 1px 2px #0002, 0 6px 18px #0002 }
 .paper.stale img { opacity:.35 }
-#preview { width:100%; display:block; image-rendering:pixelated }
+#canvas { position:relative; width:100% }
+#textBox { position:absolute; min-height:0; padding:0; background:none; border:1.5px dashed #17684a; border-radius:3px; cursor:move; touch-action:none; opacity:.55 }
+#textBox:hover, #textBox:focus-visible, #textBox.active { opacity:1; background:#17684a14 }
+#textBox::before { content:""; position:absolute; inset:-10px }
+#grip { position:absolute; right:-9px; bottom:-9px; width:18px; height:18px; border-radius:50%; background:#17684a; border:3px solid #fff; box-shadow:0 0 0 1px #17684a; cursor:nwse-resize; touch-action:none }
+#grip::before { content:""; position:absolute; inset:-12px }
+.badge { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:99px; background:var(--go); color:var(--go-ink); font-size:.75rem; font-weight:600 } .badge.off { background:var(--line); color:var(--ink) }
+input[type=range] { padding:0; accent-color:var(--go) }
+#preview { width:100%; display:block; border-radius:8px; image-rendering:pixelated }
 #dims { color:var(--soft); font-size:.8125rem }
-form, details, #pairPanel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px }
-form, #pairPanel, #address { display:grid; gap:16px }
+form, details, .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px }
+form, .panel, #address { display:grid; gap:16px }
 .field, label { display:grid; gap:5px; font-size:.875rem; color:var(--soft); min-width:0 }
 .head { display:flex; justify-content:space-between; align-items:center }
 input, select, textarea, button { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:9px; padding:10px 12px; width:100%; min-width:0; min-height:44px }
@@ -58,14 +66,16 @@ summary { cursor:pointer; font-weight:600 } details .body { display:grid; gap:14
 form details { border:0; padding:0; border-radius:0 } form summary { font-size:.875rem; font-weight:500; color:var(--soft) }
 #devices { display:grid; gap:6px } #devices button { text-align:left; width:100%; overflow-wrap:anywhere }
 [hidden] { display:none !important }
+  #dragHint { text-align: center; }
 </style>
 </head>
 <body>
 <main>
   <header><h1>Label printer</h1><span id="state">Not checked yet</span></header>
   <div class="stage">
-    <div class="paper" id="paper"><img id="preview" alt="Label preview" hidden><span id="empty">Your label appears here</span></div>
+    <div class="paper" id="paper"><div id="canvas"><img id="preview" alt="Label preview" hidden><div id="textBox" tabindex="0" role="group" aria-label="Text position. Arrow keys move it, plus and minus change its size." hidden><span id="grip"></span></div></div><span id="empty">Your label appears here</span></div>
     <span id="dims"></span>
+    <span id="dragHint" class="hint" hidden>Drag the text to move it, or its corner to resize it</span>
   </div>
   <form id="form">
     <div class="field">
@@ -97,16 +107,19 @@ form details { border:0; padding:0; border-radius:0 } form summary { font-size:.
       <label>Length (mm)<input id="w" type="number" min="10" max="120" step="0.5"></label>
       <label>Height (mm)<input id="h" type="number" min="6" max="16" step="0.5"></label>
     </div>
-    <details><summary>Alignment, font size and darkness</summary><div class="body row">
+    <div class="field" id="sizeField">
+      <div class="head"><label for="font" id="fontLabel">Text size: fits the label</label><button type="button" class="small" id="resetText" disabled>Reset text</button></div>
+      <input id="font" type="range" min="8" max="96" value="40">
+    </div>
+    <details><summary>Alignment and darkness</summary><div class="body row">
       <div class="field"><span id="alignLabel">Alignment</span><div class="segments" role="radiogroup" aria-labelledby="alignLabel">
         <label><input type="radio" name="align" value="left">Left</label><label><input type="radio" name="align" value="center" checked>Center</label><label><input type="radio" name="align" value="right">Right</label></div></div>
-      <label>Font size<input id="font" type="number" min="8" max="96" placeholder="Fit to label"></label>
       <label>Darkness<select id="density"><option value="1">Light</option><option value="2">Normal</option><option value="3">Dark</option></select></label>
     </div></details>
     <button class="go" id="print" disabled>Print</button>
     <p id="message" role="status"></p>
   </form>
-  <section id="pairPanel" hidden>
+  <section class="panel" id="pairPanel" hidden>
     <h2>Your printer</h2>
     <p id="unsupported" hidden>This browser cannot use Bluetooth. Open this page in Chrome or Edge on a computer or Android phone.</p>
     <button type="button" class="go" id="connect">Connect printer</button>
@@ -116,6 +129,13 @@ form details { border:0; padding:0; border-radius:0 } form summary { font-size:.
       <p class="hint">Add it to Claude as a custom connector and keep this tab open. Anyone with this address can print on your printer. Labels pass through this server but are not stored.</p>
     </div>
     <p id="pairMessage" role="status"></p>
+  </section>
+  <section class="panel" id="mcpPanel" hidden>
+    <h2>Connect Claude</h2>
+    <label>MCP address<input id="privateUrl" readonly></label>
+    <label>Command for Claude Code<input id="mcpCommand" readonly></label>
+    <div class="row"><button type="button" id="copyPrivateUrl">Copy address</button><button type="button" id="copyCommand">Copy command</button></div>
+    <p class="hint" id="mcpHint" role="status">Works from devices that can open this page. The Claude website and phone app cannot reach an address inside your home network.</p>
   </section>
   <details id="printerPanel"><summary>Printer</summary><div class="body">
     <div>Using <strong id="target"></strong></div>

@@ -71,7 +71,7 @@ async function tool(url, name, args) {
     [true, "D110-TEST", "D110", 75, 175]);
 
   // From MCP: the dots the printer received equal the server's image, turned clockwise
-  const label = {text: "Spare fuses\n10 A", qr: "https://example.com/a/1"};
+  const label = {width_mm: 40, height_mm: 12, text: "Spare fuses\n10 A", qr: "https://example.com/a/1"};
   const printed = await tool(url, "print_label", {...label, copies: 3});
   assert(!printed.isError, printed.content[0].text);
   const differences = await page.evaluate(async label => {
@@ -84,6 +84,10 @@ async function tool(url, name, args) {
     return {rows: got.rows, cols: got.cols, quantity: got.quantity, dots: want.size, wrong: [...want].filter(d => !have.has(d)).length + [...have].filter(d => !want.has(d)).length};
   }, label);
   assert.deepEqual({...differences, dots: differences.dots > 500}, {rows: 320, cols: 96, quantity: 3, dots: true, wrong: 0});
+
+  // The roll was identified and its size taken over (needs internet access to NIIMBOT's catalogue)
+  if (status.label_name) assert.equal(await page.inputValue("#size"), "30x15");
+  await page.selectOption("#size", "40x12");
 
   // From the page itself
   await page.fill("#text", "Hello"); await page.waitForSelector("#print:not([disabled])");

@@ -8,13 +8,22 @@ os.environ.update(PRINTER="mock", DATA_DIR=tempfile.mkdtemp(), TOKEN="")
 
 import pytest
 from mcp import Client
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 from starlette.testclient import TestClient
 
-from app import main, typeset
+from app import catalogue, main, typeset
 from app.mock import MockTransport
-from app.printer import Printer, PrinterError, matches
+from app.printer import Printer, PrinterError, identify, matches
 from app.render import Label, render
+
+
+ROLL = {"data": {"width": 30, "height": 15, "names": [{"languageCode": "en", "name": "T15*30 WHITE"}]}}
+
+
+@pytest.fixture(autouse=True)
+def catalogue_offline(monkeypatch):
+    catalogue.known.clear()
+    monkeypatch.setattr(catalogue, "_fetch", lambda barcode: ROLL if barcode == "02282280" else {"data": None})
 
 
 def printed(img, copies=1):
@@ -84,6 +93,51 @@ def test_printer_matching():
     assert not matches("D110", "B1-X", "26:03:03:C3:F9:11")
 
 
+def test_only_niimbot_printers_are_identified():
+    d110 = identify("D110-A123456789")
+    assert d110 == {"niimbot": True, "model": "D110", "supported": True}
+    assert identify("B1-H332062548") == {"niimbot": True, "model": "B1", "supported": False}
+    assert identify("Renamed", ["e7810a71-73ae-499d-8c15-faa9aef0c3f2"])["niimbot"]
+    for other in ["DV2_24DCC3661ACA", "BK4239134", "DE2P", "BYD BLE3", "LYWSD03MMC", "mUlti-1754", "Govee_H60B0_449A",
+                  "XBLOOM 577183", "BEVSN10052608100066", "[TV] Samsung 7 Series (65)"]:
+        assert not identify(other)["niimbot"], other
+
+
+def test_new_roll_sets_the_size_once(monkeypatch):
+    monkeypatch.setattr(main, "settings", main.Settings(printer="mock"))
+    async def go():
+        first = await main.live_status()
+        assert (first["label_name"], first["label_changed"]) == ("T15*30 WHITE", True)
+        assert (main.settings.width_mm, main.settings.height_mm) == (30, 15)
+        main.save_settings(main.settings.model_copy(update={"width_mm": 25}))
+        again = await main.live_status()
+        assert not again["label_changed"] and main.settings.width_mm == 25  # a manual size is kept
+        await main.printer.close()
+    asyncio.run(go())
+
+
+def test_catalogue_failures_and_odd_sizes(monkeypatch):
+    assert catalogue.parse({"width": 50, "height": 80, "name": "Big"}) == {"name": "Big", "width_mm": None, "height_mm": None}
+    def down(_):
+        raise OSError
+    monkeypatch.setattr(catalogue, "_fetch", down)
+    assert asyncio.run(catalogue.lookup("02282280")) is None and not catalogue.known
+    assert asyncio.run(catalogue.lookup("../x")) is None
+
+
+def test_text_can_be_moved_and_sized():
+    size, (x, y, w, h), _ = render(Label(text="Hi", font_size=30)).info["text"]
+    assert size == 30
+    moved = render(Label(text="Hi", font_size=30, text_x=-5, text_y=1))
+    assert moved.info["text"] == (30, (x - 40, y + 8, w, h), (-40, 8))
+    box = ImageOps.invert(moved.convert("L")).getbbox()
+    wanted = (x - 40, y + 8, x - 40 + w, y + 8 + h)
+    assert all(abs(a - b) <= 4 for a, b in zip(box, wanted))  # the box includes the space beside letters
+    _, far, used = render(Label(text="Hi", font_size=30, text_x=120, text_y=16)).info["text"]
+    assert used == (far[0] - x, far[1] - y)  # what the label had room for, not what was asked
+    assert (far[0] + w, far[1] + h) == (320, 96)  # stops at the edge
+
+
 def test_http_api(monkeypatch):
     with TestClient(main.app) as c:
         assert c.get("/").status_code == 200
@@ -93,6 +147,8 @@ def test_http_api(monkeypatch):
         assert MockTransport.copies == before + 2
         status = c.get("/api/status?live=1").json()
         assert (status["model"], status["battery_percent"], status["labels_remaining"]) == ("D110", 75, 175)
+        assert (status["label_name"], status["size"]) == ("T15*30 WHITE", [30, 15])
+        assert c.post("/api/preview", json={"text": "hi"}).headers["x-text-box"].count(",") == 3
         assert c.post("/api/print", json={"text": "hi", "copies": 999}).status_code == 422
         assert c.post("/api/print", content="{").status_code == 422
         assert c.put("/api/settings", json={"width_mm": 30}).json()["width_mm"] == 30
