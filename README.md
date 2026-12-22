@@ -22,7 +22,7 @@ Tried one? Please open an issue and say how it went. Public mode has only been t
 
 ## Start
 
-You need a Raspberry Pi 3 or newer (or any 64-bit Linux PC) with Bluetooth and Docker.
+**Linux**, such as a PC or Raspberry Pi (64-bit), with Bluetooth and Docker:
 
 ```sh
 git clone https://github.com/m4ary/niimbot-bridge.git
@@ -34,9 +34,18 @@ Turn the printer on, close the NIIMBOT phone app, and open `http://<host>:8080`.
 
 Anyone on your network can print. Set `TOKEN` to require a password.
 
+**Mac or Windows**, with Docker and Chrome or Edge:
+
+```sh
+docker run -d --name niimbot-bridge -p 127.0.0.1:8080:8080 -e PUBLIC=true ghcr.io/m4ary/niimbot-bridge
+```
+
+Open `http://localhost:8080` and click **Connect printer**. The browser makes the Bluetooth connection, so keep the tab
+open. For Claude Code, use the MCP address shown on the page.
+
 ## Connect Claude
 
-**Claude Code**, on your network:
+On Linux. **Claude Code**, on your network:
 
 ```sh
 claude mcp add --transport http niimbot http://<host>:8080/mcp
