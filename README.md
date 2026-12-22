@@ -5,7 +5,7 @@ Print labels on a NIIMBOT D110 from a web page or from an AI assistant such as C
 
 > Unofficial project, not affiliated with or endorsed by NIIMBOT.
 
-<img src="docs/screenshot.png" width="520" alt="Web page with a label preview showing a QR code and the text Spare fuses 10 A, and the printing options below it">
+<img src="docs/screenshot.png" width="520" alt="Web page with a label preview showing the text Spare fuses and a lightning emoji, and the printing options below it">
 
 - **Labels:** text that sizes itself to fit, emoji, QR codes and images, with a preview of the exact dots that print. Drag the text to move it, or its corner to resize it.
 - **Knows your labels:** detects the loaded roll and sets the label size.
@@ -19,7 +19,7 @@ Print labels on a NIIMBOT D110 from a web page or from an AI assistant such as C
 | Who prints | You, on your own printer | Any visitor, on their own printer, without an account |
 | Bluetooth link | The machine running the container | The visitor's browser tab |
 | Runs on | A Raspberry Pi or Linux PC near the printer | Any server with a domain name |
-| MCP address | `http://<host>:8080/mcp` | `https://<domain>/mcp/<secret>`, one per visitor |
+| MCP address | `http://<host>:8080/mcp`, plus an optional secret `https://` link | `https://<domain>/mcp/<secret>`, one per visitor |
 
 ## Private mode
 
@@ -66,6 +66,16 @@ Reload the page, copy the link under **Claude website and phone app**, and add i
 - It uses a free Cloudflare quick tunnel, so labels sent this way pass through Cloudflare. The address changes when
   the tunnel restarts; copy the new link into Claude when that happens.
 - To turn it off: `docker compose --profile remote stop tunnel`
+
+### Update
+
+```sh
+git pull
+docker compose pull
+docker compose up -d
+```
+
+If you use the `https://` link, add `--profile remote` after `docker compose` in the last two commands.
 
 ## Public mode
 
