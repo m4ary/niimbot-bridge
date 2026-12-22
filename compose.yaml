@@ -9,7 +9,6 @@ services:
       - "8080:8080"
     environment:
       PUBLIC: "false"
-      PRINTER: ${PRINTER:-D110}   # name prefix or Bluetooth address; "mock" simulates a printer
       TOKEN: ${TOKEN:-}           # when set, the API and MCP require "Authorization: Bearer <TOKEN>"
       LABEL_LOOKUP: ${LABEL_LOOKUP:-true}   # look up the loaded roll's name and size by barcode at NIIMBOT
     volumes:
