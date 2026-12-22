@@ -1,9 +1,8 @@
 # Public site: visitors pair their own printer in their browser. Needs a domain pointing at this server.
-#   DOMAIN=labels.example.com docker compose -f compose.public.yaml up -d --build
+#   DOMAIN=labels.example.com docker compose -f compose.public.yaml up -d
 services:
   niimbot:
     image: ghcr.io/m4ary/niimbot-bridge:latest
-    build: .
     restart: unless-stopped
     user: "65534:65534"           # no Bluetooth access needed here
     read_only: true

@@ -20,13 +20,13 @@ Text, emoji, QR codes and images · Drag to move and resize · Detects your labe
 
 Tried one? Please open an issue and say how it went. Public mode has only been tested with a simulated printer.
 
-## Start
+## Quick start
 
 **Linux**, such as a PC or Raspberry Pi (64-bit), with Bluetooth and Docker:
 
 ```sh
-git clone https://github.com/m4ary/niimbot-bridge.git
-cd niimbot-bridge
+mkdir niimbot-bridge && cd niimbot-bridge
+curl -O https://raw.githubusercontent.com/m4ary/niimbot-bridge/main/compose.yaml
 docker compose up -d
 ```
 
@@ -82,6 +82,7 @@ Host it for everyone: visitors pair their own printer in Chrome or Edge, and eac
 You need a server with a domain name and ports 80 and 443 open.
 
 ```sh
+curl -O https://raw.githubusercontent.com/m4ary/niimbot-bridge/main/compose.public.yaml
 DOMAIN=labels.example.com docker compose -f compose.public.yaml up -d
 ```
 
@@ -90,7 +91,6 @@ Visitors must keep the tab open while printing. Labels pass through the server b
 ## Update
 
 ```sh
-git pull
 docker compose pull
 docker compose up -d
 ```

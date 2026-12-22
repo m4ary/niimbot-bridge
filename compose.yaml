@@ -2,7 +2,6 @@
 services:
   niimbot:
     image: ghcr.io/m4ary/niimbot-bridge:latest
-    build: .
     container_name: niimbot-bridge
     restart: unless-stopped
     ports:
